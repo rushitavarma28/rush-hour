@@ -2,6 +2,8 @@
 
 > a café after hours
 
+**Play it live:** https://rushitavarma28.github.io/rush-hour/
+
 A cozy, top-down pixel-art café simulation built with Phaser 3, vanilla JavaScript, and Vite. Brew drinks by hand, take orders from regulars, decorate the room, and keep the lights on until closing time.
 
 ## Run it
@@ -58,3 +60,14 @@ src/
 ```
 
 Save data lives in `localStorage` under `rushhour_save_v1`; audio settings live under `rushhour_settings_v1`.
+
+## Deployment
+
+The live game is hosted on GitHub Pages from the `gh-pages` branch. The branch contains only the built `dist` output (plus `.nojekyll`). To publish an update:
+
+```bash
+npm run build
+# copy dist/ to the gh-pages branch root and push
+```
+
+The Vite config uses a relative `base`, so the same build works at a project URL like `/rush-hour/`.
