@@ -1,0 +1,112 @@
+import { ensureRecipeUnlocks, resetDaily } from './SaveManager.js';
+
+export const OPEN_TIME = 7 * 60;
+export const CLOSE_TIME = 22 * 60;
+const MINUTES_PER_SECOND = 2.25;
+
+export function formatClock(minutes) {
+  const total = Math.floor(minutes);
+  let h = Math.floor(total / 60) % 24;
+  const m = total % 60;
+  const ampm = h >= 12 ? 'PM' : 'AM';
+  h = h % 12;
+  if (h === 0) h = 12;
+  return `${h}:${String(m).padStart(2, '0')} ${ampm}`;
+}
+
+export function phaseFor(minutes) {
+  if (minutes < 11 * 60) return 'morning';
+  if (minutes < 17 * 60) return 'afternoon';
+  return 'evening';
+}
+
+export function phaseLabel(minutes) {
+  const p = phaseFor(minutes);
+  return p === 'morning' ? 'Morning' : p === 'afternoon' ? 'Afternoon' : 'Evening';
+}
+
+export class DayCycle {
+  constructor(scene) {
+    this.scene = scene;
+    this.app = scene.app;
+    this.ending = false;
+    this.warned = new Set();
+    this.phase = phaseFor(this.app.state.time);
+    this.lastTint = '';
+  }
+
+  get time() {
+    return this.app.state.time;
+  }
+
+  get phaseNow() {
+    return phaseFor(this.time);
+  }
+
+  update(dtMs) {
+    if (this.ending) return;
+    const state = this.app.state;
+    const wasPhase = this.phase;
+    state.time += (dtMs / 1000) * MINUTES_PER_SECOND;
+    const phase = phaseFor(state.time);
+    if (phase !== wasPhase) {
+      this.phase = phase;
+      const messages = {
+        morning: 'Morning light. The first regulars are on their way.',
+        afternoon: 'Afternoon. The café settles into its busiest stretch.',
+        evening: 'Evening. Lamps on, voices low. The cozy hours.',
+      };
+      this.app.ui?.toast(messages[phase], 'success');
+      this.scene.setLighting?.(phase);
+    }
+
+    if (state.time >= 21 * 60 && !this.warned.has('lastHour')) {
+      this.warned.add('lastHour');
+      this.app.ui?.toast('One hour until closing. Start thinking about last call.', 'warn');
+    }
+    if (state.time >= 21 * 60 + 45 && !this.warned.has('closing')) {
+      this.warned.add('closing');
+      this.app.ui?.toast('Fifteen minutes. The kettle is still warm.', 'warn');
+    }
+    if (state.time >= CLOSE_TIME) {
+      state.time = CLOSE_TIME;
+      this.scene.endDay(false);
+    }
+  }
+
+  finish() {
+    this.ending = true;
+    const state = this.app.state;
+    state.time = CLOSE_TIME;
+    this.app.ui?.refreshHud();
+  }
+}
+
+// End-of-day bookkeeping shared by the auto-closer and the "close up" door.
+export function finalizeDay(app, early = false) {
+  const state = app.state;
+  const report = app.economy.settleDay();
+  report.early = early;
+  report.newRecipes = ensureRecipeUnlocks(state);
+  for (const name of report.newRecipes) {
+    state.daily.unlocks.push(`Recipe learned: ${name}`);
+  }
+  state.stats.daysPlayed += 1;
+  app.save();
+  return report;
+}
+
+export function beginNextDay(app) {
+  const state = app.state;
+  state.day += 1;
+  state.time = OPEN_TIME;
+  resetDaily(state);
+  const unlocked = ensureRecipeUnlocks(state);
+  const scene = app.game.scene.getScene('Cafe');
+  app.save();
+  if (scene && scene.scene.isActive()) scene.scene.restart();
+  else app.game.scene.start('Cafe');
+  if (unlocked.length) {
+    setTimeout(() => app.ui.toast(`New recipe${unlocked.length > 1 ? 's' : ''}: ${unlocked.join(', ')}`, 'success'), 900);
+  }
+}

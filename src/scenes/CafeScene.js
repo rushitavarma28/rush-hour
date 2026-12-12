@@ -1,0 +1,493 @@
+import Phaser from 'phaser';
+import { app } from '../app.js';
+import { Navigation } from '../systems/Navigation.js';
+import { Player } from '../entities/Player.js';
+import { PlayerController } from '../systems/PlayerController.js';
+import { FurnitureManager } from '../systems/FurnitureManager.js';
+import { InteractionSystem } from '../systems/InteractionSystem.js';
+import { CustomerManager } from '../systems/CustomerManager.js';
+import { DayCycle, finalizeDay, formatClock, phaseFor } from '../systems/DayCycle.js';
+import { BARK_LINES } from '../data/dialogue.js';
+
+const WORLD = { x: 16, y: 96, w: 928, h: 416 };
+const SPAWN = { x: 480, y: 384 };
+
+const EQUIPMENT = [
+  // key, x, y, depth, label
+  { key: 'eq_espresso', x: 184, y: 196 },
+  { key: 'eq_grinder', x: 288, y: 196 },
+  { key: 'eq_register', x: 504, y: 196 },
+  { key: 'eq_fridge', x: 728, y: 112 },
+  { key: 'eq_pantry', x: 816, y: 104 },
+];
+
+export class CafeScene extends Phaser.Scene {
+  constructor() {
+    super('Cafe');
+  }
+
+  init() {
+    this.isUiOpen = false;
+    this.worldPaused = false;
+    this.ending = false;
+    this.pendingReport = null;
+    this.autosaveTimer = 0;
+    this.purrCooldown = 0;
+    this.shownTutorials = new Set();
+  }
+
+  create() {
+    this.app = app;
+    app.scene = this;
+    app.runStarted = true;
+    const state = app.state;
+    state.time = Math.max(420, Math.min(1320, state.time || 420));
+
+    this.cameras.main.setBackgroundColor('#2b211b');
+    this.add.image(0, 0, 'room').setOrigin(0, 0).setDepth(0);
+    for (const eq of EQUIPMENT) {
+      const img = this.add.image(eq.x, eq.y, eq.key).setOrigin(0, 0).setScale(0.5);
+      img.setDepth(eq.y + img.height * 0.5);
+    }
+
+    this.nav = new Navigation(960, 540);
+    this.physics.world.setBounds(WORLD.x, WORLD.y, WORLD.w, WORLD.h);
+
+    this.furnitureManager = new FurnitureManager(this);
+    app.furnitureManager = this.furnitureManager;
+
+    this.player = new Player(this, SPAWN.x, SPAWN.y);
+    this.player.sprite.setCollideWorldBounds(true);
+    this.player.setDirection('up');
+    this.playerController = new PlayerController(this, this.player);
+    this.physics.add.collider(this.player.sprite, this.furnitureManager.blockGroup);
+
+    this.interactions = new InteractionSystem(this);
+    this.interactions.setStatics(this.buildInteractions());
+
+    this.customerManager = new CustomerManager(this, {
+      nav: this.nav,
+      furniture: this.furnitureManager,
+      coffeeMaker: app.coffee,
+      economy: app.economy,
+      story: app.story,
+    });
+    this.customerManager.spawnTimer = state.day === 1 ? 2600 : 3800;
+
+    this.dayCycle = new DayCycle(this);
+    this.setupAmbience();
+    this.setupLighting();
+    this.setupCat();
+
+    app.ui.setScene(this);
+    this.refreshOrdersHud();
+    app.ui.refreshHud();
+
+    // The first return to the café after a break should not feel empty.
+    this.time.delayedCall(900, () => {
+      if (!this.sys.isActive()) return;
+      const hint = state.day === 1
+        ? 'Day 1. A fresh pot, an open door, and a whole day ahead.'
+        : `Day ${state.day}. The regulars kept your seat.`;
+      app.ui.toast(hint, 'info', 2800);
+      if (state.day === 1) this.tutorialStep('intro');
+    });
+
+    app.audio.unlock();
+    app.audio.applySettings(state.settings);
+
+    this.events.once('shutdown', () => {
+      if (app.scene === this) app.scene = null;
+      if (app.furnitureManager === this.furnitureManager) app.furnitureManager = null;
+      app.ui.clearScene();
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // Statics, ambience & lighting
+  // ------------------------------------------------------------------
+  buildInteractions() {
+    const ui = this.app.ui;
+    const items = [
+      {
+        id: 'espresso', kind: 'object',
+        x: 228, y: 232, range: 78, clickRadius: 46,
+        label: 'Use the espresso machine',
+        stand: { x: 228, y: 300 },
+        action: () => {
+          const orders = this.customerManager.getActiveOrders();
+          const waiting = orders.find((o) => !this.app.coffee.findDrinkFor(o.drinkId));
+          ui.openCoffee(waiting?.drinkId || null);
+        },
+      },
+      {
+        id: 'grinder', kind: 'object',
+        x: 306, y: 232, range: 74, clickRadius: 38,
+        label: 'Check the grinder',
+        stand: { x: 306, y: 300 },
+        action: () => {
+          this.app.audio.play('grind', 0.4);
+          const upgraded = this.app.state.upgrades.grinder;
+          ui.toast(upgraded
+            ? 'The burr grinder is dialled in beautifully. Fresh grounds, every time.'
+            : 'The grinder is doing its best. A new set of burrs would make it steadier.', 'info', 3600);
+        },
+      },
+      {
+        id: 'register', kind: 'object',
+        x: 529, y: 232, range: 76, clickRadius: 44,
+        label: 'Open the register',
+        stand: { x: 529, y: 300 },
+        action: () => ui.openShop('restock'),
+      },
+      {
+        id: 'fridge', kind: 'object',
+        x: 760, y: 168, range: 74, clickRadius: 44,
+        label: 'Look in the fridge',
+        stand: { x: 760, y: 224 },
+        action: () => ui.openInventory(),
+      },
+      {
+        id: 'pantry', kind: 'object',
+        x: 872, y: 148, range: 70, clickRadius: 48,
+        label: 'Browse the pantry',
+        stand: { x: 872, y: 200 },
+        action: () => ui.openShop('restock'),
+      },
+      {
+        id: 'menu_board', kind: 'object',
+        x: 384, y: 120, range: 76, clickRadius: 54,
+        label: 'Read the menu board',
+        stand: { x: 384, y: 152 },
+        action: () => ui.openRecipes(),
+      },
+      {
+        id: 'door', kind: 'object',
+        x: 480, y: 508, range: 78, clickRadius: 44,
+        label: 'Close up for the day',
+        stand: { x: 480, y: 496 },
+        action: () => this.askCloseEarly(),
+      },
+      {
+        id: 'cat', kind: 'object',
+        x: 656, y: 218, range: 92, clickRadius: 38,
+        label: 'Pet the café cat',
+        stand: { x: 656, y: 300 },
+        action: () => this.petCat(),
+      },
+    ];
+    return items;
+  }
+
+  setupAmbience() {
+    // A little steam curling above the espresso machine.
+    this.steamTimer = this.time.addEvent({
+      delay: 820,
+      loop: true,
+      callback: () => {
+        if (this.isUiOpen || this.ending) return;
+        const puff = this.add.image(218 + Math.random() * 24, 198, 'fx_steam')
+          .setScale(0.9 + Math.random() * 0.7)
+          .setAlpha(0.55)
+          .setDepth(2450)
+          .setBlendMode(Phaser.BlendModes.ADD);
+        this.tweens.add({
+          targets: puff,
+          y: 150 - Math.random() * 16,
+          x: puff.x + (Math.random() - 0.5) * 18,
+          alpha: 0,
+          scale: puff.scale + 0.9,
+          duration: 2200 + Math.random() * 900,
+          ease: 'Sine.easeOut',
+          onComplete: () => puff.destroy(),
+        });
+      },
+    });
+
+    // A few dust motes caught in the window light.
+    for (let i = 0; i < 10; i++) {
+      const mote = this.add.image(
+        120 + Math.random() * 700,
+        140 + Math.random() * 250,
+        'fx_dust',
+      ).setAlpha(0.1 + Math.random() * 0.16).setScale(0.5 + Math.random() * 0.7).setDepth(6400);
+      this.tweens.add({
+        targets: mote,
+        y: mote.y - 22 - Math.random() * 30,
+        x: mote.x + (Math.random() - 0.5) * 20,
+        alpha: 0.02,
+        duration: 7000 + Math.random() * 7000,
+        delay: Math.random() * 5000,
+        repeat: -1,
+        ease: 'Sine.easeInOut',
+      });
+    }
+
+    this.add.image(0, 0, 'vignette').setOrigin(0).setAlpha(0.55).setDepth(7800);
+
+    // Warm pools of window light.
+    for (const spot of [[150, 300, 2.6, 0.12], [780, 280, 2.4, 0.1]]) {
+      const glow = this.add.image(spot[0], spot[1], 'fx_glow')
+        .setScale(spot[2])
+        .setAlpha(spot[3])
+        .setDepth(6340)
+        .setBlendMode(Phaser.BlendModes.ADD);
+      this.tweens.add({
+        targets: glow,
+        alpha: { from: spot[3] * 0.8, to: spot[3] * 1.3 },
+        duration: 3200,
+        yoyo: true,
+        repeat: -1,
+        ease: 'Sine.easeInOut',
+      });
+    }
+  }
+
+  setupLighting() {
+    this.lightOverlay = this.add.rectangle(0, 0, 960, 540, 0x324061, 0)
+      .setOrigin(0)
+      .setDepth(6800)
+      .setBlendMode(Phaser.BlendModes.MULTIPLY);
+    this.setLighting(phaseFor(this.app.state.time), true);
+  }
+
+  setLighting(phase, instant = false) {
+    if (!this.lightOverlay) return;
+    const settings = {
+      morning: { color: 0xffd9a6, alpha: 0.035 },
+      afternoon: { color: 0xffd0a0, alpha: 0.08 },
+      evening: { color: 0x44507a, alpha: 0.24 },
+    };
+    const target = settings[phase] || settings.morning;
+    this.lightOverlay.setFillStyle(target.color, 1);
+    if (instant) {
+      this.lightOverlay.setAlpha(target.alpha);
+    } else {
+      this.tweens.add({ targets: this.lightOverlay, alpha: target.alpha, duration: 1600, ease: 'Sine.easeInOut' });
+    }
+  }
+
+  setupCat() {
+    this.cat = this.add.image(654, 216, 'cat_sleep')
+      .setOrigin(0.5, 1)
+      .setScale(0.5)
+      .setDepth(240);
+    this.tweens.add({
+      targets: this.cat,
+      scaleY: { from: 0.5, to: 0.53 },
+      duration: 1800,
+      yoyo: true,
+      repeat: -1,
+      ease: 'Sine.easeInOut',
+    });
+  }
+
+  petCat() {
+    if (this.purrCooldown > 0) {
+      this.app.ui.toast('The cat is asleep. Deeply, professionally asleep.', 'info', 2200);
+      return;
+    }
+    this.purrCooldown = 12;
+    this.app.audio.play('meow', 0.45);
+    this.showWorldBubble(this.cat.x, this.cat.y - 18, '*purrrrrr*', 2400);
+    this.customerManager.customers.forEach((c) => {
+      if (c.state === 'seated' && Math.random() < 0.25) c.popEmote('fx_heart');
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // Interactions
+  // ------------------------------------------------------------------
+  askCloseEarly() {
+    const state = this.app.state;
+    this.app.ui.confirm({
+      header: 'The front door',
+      title: 'Hang the closed sign?',
+      copy: `It is ${formatClock(state.time)}. Closing early ends the day now — you will still see the day's ledger and keep everything you earned.`,
+      confirmLabel: 'Close up',
+      cancelLabel: 'Keep serving',
+      onConfirm: () => this.endDay(true),
+    });
+  }
+
+  tutorialStep(step) {
+    if (!step || this.shownTutorials.has(step)) return;
+    this.shownTutorials.add(step);
+    const copy = {
+      intro: 'Walk with WASD or click the floor. Stand near the counter and press E to use the espresso machine.',
+      stepped: 'Nice. The espresso machine is at the counter — press E when you are close.',
+      madeCoffee: 'One cup on the tray. Carry it to the guest who ordered it and press E to serve.',
+      servedOne: 'That is the whole rhythm of the place. Coffee, conversation, repeat.',
+      openedShop: 'Restocking before the afternoon rush is a kindness to your future self.',
+    }[step];
+    if (copy) this.time.delayedCall(2600, () => this.app.ui.toast(copy, 'info', 4200));
+  }
+
+  focusCustomer(uid) {
+    if (!uid) return;
+    this.interactions.requestInteract(`customer_${uid}`);
+  }
+
+  refreshOrdersHud() {
+    this.app.ui?.refreshHud();
+  }
+
+  floatMoney(x, y, amount, happy = true) {
+    this.app.ui?.floatMoney(x, y - 30, amount, happy);
+  }
+
+  showCustomerLine(customer, line) {
+    if (!customer || !line) return;
+    this.showWorldBubble(customer.x, customer.y - 92, line, 4200);
+  }
+
+  showWorldBubble(x, y, text, duration = 3200) {
+    const label = this.add.text(0, 0, text, {
+      fontFamily: 'Pixelify',
+      fontSize: '11px',
+      color: '#2b211b',
+      align: 'center',
+      wordWrap: { width: 174 },
+      lineSpacing: 2,
+      resolution: 2,
+    }).setOrigin(0.5, 1);
+    const pad = 8;
+    const w = Math.max(40, label.width + pad * 2);
+    const h = label.height + pad * 2;
+    label.setPosition(0, -h + pad);
+    const bg = this.add.graphics();
+    bg.fillStyle(0xf6e7c9, 0.98);
+    bg.lineStyle(2, 0x2b211b, 1);
+    bg.fillRoundedRect(-w / 2, -h, w, h, 4);
+    bg.strokeRoundedRect(-w / 2, -h, w, h, 4);
+    bg.fillStyle(0xf6e7c9, 1);
+    bg.fillTriangle(-5, 0, 5, 0, 0, 8);
+    bg.lineStyle(2, 0x2b211b, 1);
+    bg.lineBetween(-5, 0, 0, 7);
+    bg.lineBetween(5, 0, 0, 7);
+    bg.fillStyle(0xd69a62, 0.8);
+    bg.fillRect(-w / 2 + 2, -h + 2, w - 4, 2);
+
+    const container = this.add.container(x, y).setDepth(9000).setAlpha(0);
+    container.add([bg, label]);
+    this.tweens.add({
+      targets: container,
+      alpha: 1,
+      y: y - 8,
+      duration: 200,
+      ease: 'Back.easeOut',
+    });
+    this.time.delayedCall(duration, () => {
+      if (!container.scene) return;
+      this.tweens.add({
+        targets: container,
+        alpha: 0,
+        y: container.y - 12,
+        duration: 280,
+        onComplete: () => container.destroy(),
+      });
+    });
+    return container;
+  }
+
+  quickChat(customer) {
+    if (!customer) return;
+    const lines = [
+      ...(customer.profile?.regularLines || []),
+      ...BARK_LINES.thanks,
+      'The light in here is lovely today.',
+      'I am in no hurry. That is the whole point.',
+    ];
+    const line = lines[Math.floor(Math.random() * lines.length)];
+    this.showCustomerLine(customer, line);
+    this.app.audio.play('heart', 0.2);
+  }
+
+  onFurnitureChanged() {
+    // Nav grid rebuilds inside the furniture manager; just keep the HUD in sync.
+    this.app.ui?.refreshHud();
+  }
+
+  setUiOpen(open) {
+    this.isUiOpen = !!open;
+    if (open) {
+      this.player?.sprite.body.setVelocity(0, 0);
+      this.playerController?.cancelAuto();
+      this.interactions?.update();
+    }
+    this.app.audio?.play(open ? 'page' : 'click', 0.25);
+  }
+
+  // ------------------------------------------------------------------
+  // Day flow
+  // ------------------------------------------------------------------
+  endDay(early = false) {
+    if (this.ending) return;
+    this.ending = true;
+    this.dayCycle.finish();
+    this.app.ui.clearPrompt();
+    this.app.ui.closeModals();
+    this.app.ui.dialogueUI.close(true);
+    this.customerManager.dismissAll(early);
+    this.app.audio.play('close', 0.8);
+    this.cameras.main.fadeOut(1200, 18, 13, 10);
+    const report = finalizeDay(this.app, early);
+    this.pendingReport = report;
+    this.time.delayedCall(1250, () => {
+      this.cameras.main.fadeIn(500, 18, 13, 10);
+      this.app.ui.showReport(report, () => {
+        this.pendingReport = null;
+        this.app.nextDay();
+      });
+    });
+  }
+
+  getDayNotes() {
+    const s = this.app.state;
+    const lines = [
+      `Served ${s.daily.served} guests and made ${s.daily.drinks} drinks.`,
+      `${s.daily.correct} cups landed right; ${s.daily.incorrect} did not.`,
+      `${s.daily.lost} guests left before their order arrived.`,
+      `Revenue ${s.daily.revenue.toFixed(2)} with ${s.daily.tips.toFixed(2)} in tips.`,
+    ];
+    return `<div class="report-lines">${lines.map((l) => `<div class="report-line"><span class="line-dot"></span>${l}</div>`).join('')}</div>`;
+  }
+
+  // ------------------------------------------------------------------
+  // Frame
+  // ------------------------------------------------------------------
+  update(time, delta) {
+    if (!this.player) return;
+    const dt = Math.min(64, delta);
+    this.purrCooldown = Math.max(0, this.purrCooldown - delta / 1000);
+
+    this.playerController.update(dt);
+    this.player.update(dt);
+    this.player.setTray(this.app.state.tray || []);
+
+    if (!this.isUiOpen && !this.ending) {
+      this.dayCycle.update(dt);
+      this.customerManager.update(dt);
+      this.customerManager.handleServedTimers(dt);
+    }
+
+    this.interactions.update();
+    this.app.ui.tick(dt);
+    this.refreshOrdersHudThrottled(dt);
+
+    this.autosaveTimer += dt;
+    if (this.autosaveTimer >= 30000 && !this.isUiOpen) {
+      this.autosaveTimer = 0;
+      this.app.save();
+    }
+  }
+
+  refreshOrdersHudThrottled(dt) {
+    this._hudTimer = (this._hudTimer || 0) + dt;
+    if (this._hudTimer < 700) return;
+    this._hudTimer = 0;
+    this.app.ui.updateOrders?.(false);
+    this.app.ui.updateClock?.();
+    this.app.ui.refreshTray?.();
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "name": "rush-hour",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Rush Hour — a cozy pixel-art café simulation game",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "phaser": "3.90.0"
+  },
+  "devDependencies": {
+    "vite": "7.1.5"
+  }
+}
