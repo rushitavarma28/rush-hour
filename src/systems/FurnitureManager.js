@@ -91,6 +91,7 @@ export class FurnitureManager {
     }
     this.solids = solids;
     this.scene.nav?.setSolids(solids);
+    this.scene.playerNav?.setSolids(solids);
   }
 
   getSeats() {

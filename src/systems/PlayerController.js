@@ -47,8 +47,44 @@ export class PlayerController {
   walkTo(x, y, onArrive = null) {
     if (this.scene.isUiOpen || this.scene.worldPaused) return false;
     const start = this.player.sprite;
-    const path = this.scene.nav.findPath(start.x, start.y, x, y);
-    if (!path.length) {
+    const nav = this.scene.playerNav || this.scene.nav;
+    // If the clicked point is inside a solid (or too close to one for the
+    // player's body), walk to the nearest reachable cell instead of routing
+    // toward an impossible point. Prefer the side of the obstacle facing the
+    // player, and compare actual path lengths so a click on a wide fixture
+    // never sends the player on a long detour to its far side.
+    let path = null;
+    if (nav.walkableAt(x, y)) {
+      path = nav.findPath(start.x, start.y, x, y);
+    } else {
+      const targets = [];
+      const near = nav.nearestWalkable(x, y);
+      if (near) targets.push({ x: near.x, y: near.y });
+      const dx = start.x - x;
+      const dy = start.y - y;
+      const d = Math.hypot(dx, dy) || 1;
+      const ox = x + (dx / d) * 48;
+      const oy = y + (dy / d) * 48;
+      if (nav.walkableAt(ox, oy)) {
+        targets.push({ x: ox, y: oy });
+      } else {
+        const toward = nav.nearestWalkable(ox, oy);
+        if (toward) targets.push({ x: toward.x, y: toward.y });
+      }
+      let bestLen = Infinity;
+      for (const t of targets) {
+        const candidate = nav.findPath(start.x, start.y, t.x, t.y);
+        if (!candidate.length) continue;
+        let len = 0;
+        let px = start.x, py = start.y;
+        for (const pt of candidate) {
+          len += Math.hypot(pt.x - px, pt.y - py);
+          px = pt.x; py = pt.y;
+        }
+        if (len < bestLen) { bestLen = len; path = candidate; }
+      }
+    }
+    if (!path || !path.length) {
       this.scene.app.ui.toast('I can\'t get there from here.', 'warn', 1200);
       return false;
     }

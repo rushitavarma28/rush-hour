@@ -4,16 +4,30 @@
 // ---------------------------------------------------------------------
 
 const CELL = 16;
-const COLS = 60;
-const ROWS = 34;
 const CLEARANCE = 7;
 
 export class Navigation {
-  constructor(width = 960, height = 540) {
+  constructor(width = 960, height = 540, options = {}) {
     this.width = width;
     this.height = height;
+    this.cell = options.cellSize || CELL;
+    this.cols = Math.ceil(width / this.cell);
+    this.rows = Math.ceil(height / this.cell);
+    // Per-edge inflation of solid obstacles, matching whichever body will
+    // follow the path. Customers keep the original uniform 7px clearance;
+    // the player uses a finer grid plus body-aware margins (see CafeScene).
+    const m = options.margin || {};
+    this.margin = {
+      left: m.left ?? CLEARANCE,
+      right: m.right ?? CLEARANCE,
+      top: m.top ?? CLEARANCE,
+      bottom: m.bottom ?? CLEARANCE,
+    };
+    this.bounds = {
+      minX: 6, maxX: 954, minY: 100, maxY: 512, ...(options.bounds || {}),
+    };
     this.solids = [];
-    this.blocked = new Uint8Array(COLS * ROWS);
+    this.blocked = new Uint8Array(this.cols * this.rows);
   }
 
   setSolids(solids) {
@@ -23,23 +37,24 @@ export class Navigation {
 
   rebuild() {
     this.blocked.fill(0);
-    for (let gy = 0; gy < ROWS; gy++) {
-      for (let gx = 0; gx < COLS; gx++) {
-        const x = gx * CELL + CELL / 2;
-        const y = gy * CELL + CELL / 2;
+    const { cell, cols, rows, margin: m, bounds } = this;
+    for (let gy = 0; gy < rows; gy++) {
+      for (let gx = 0; gx < cols; gx++) {
+        const x = gx * cell + cell / 2;
+        const y = gy * cell + cell / 2;
         // stay inside the café floor (doors still reachable at y ~ 500)
-        if (x < 6 || x > 954 || y < 100 || y > 512) {
-          this.blocked[gy * COLS + gx] = 1;
+        if (x < bounds.minX || x > bounds.maxX || y < bounds.minY || y > bounds.maxY) {
+          this.blocked[gy * cols + gx] = 1;
           continue;
         }
         for (const s of this.solids) {
           if (
-            x > s.x - CLEARANCE &&
-            x < s.x + s.w + CLEARANCE &&
-            y > s.y - CLEARANCE &&
-            y < s.y + s.h + CLEARANCE
+            x > s.x - m.left &&
+            x < s.x + s.w + m.right &&
+            y > s.y - m.top &&
+            y < s.y + s.h + m.bottom
           ) {
-            this.blocked[gy * COLS + gx] = 1;
+            this.blocked[gy * cols + gx] = 1;
             break;
           }
         }
@@ -48,22 +63,23 @@ export class Navigation {
   }
 
   index(gx, gy) {
-    return gy * COLS + gx;
+    return gy * this.cols + gx;
   }
 
   walkable(gx, gy) {
-    if (gx < 0 || gy < 0 || gx >= COLS || gy >= ROWS) return false;
+    if (gx < 0 || gy < 0 || gx >= this.cols || gy >= this.rows) return false;
     return this.blocked[this.index(gx, gy)] === 0;
   }
 
   walkableAt(x, y) {
-    return this.walkable(Math.floor(x / CELL), Math.floor(y / CELL));
+    return this.walkable(Math.floor(x / this.cell), Math.floor(y / this.cell));
   }
 
   nearestWalkable(x, y, maxRadius = 14) {
-    const gx = Math.max(0, Math.min(COLS - 1, Math.floor(x / CELL)));
-    const gy = Math.max(0, Math.min(ROWS - 1, Math.floor(y / CELL)));
-    if (this.walkable(gx, gy)) return { x: gx * CELL + CELL / 2, y: gy * CELL + CELL / 2, gx, gy };
+    const { cell, cols, rows } = this;
+    const gx = Math.max(0, Math.min(cols - 1, Math.floor(x / cell)));
+    const gy = Math.max(0, Math.min(rows - 1, Math.floor(y / cell)));
+    if (this.walkable(gx, gy)) return { x: gx * cell + cell / 2, y: gy * cell + cell / 2, gx, gy };
     for (let r = 1; r <= maxRadius; r++) {
       let best = null;
       let bestD = Infinity;
@@ -72,8 +88,8 @@ export class Navigation {
           if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
           const nx = gx + dx, ny = gy + dy;
           if (!this.walkable(nx, ny)) continue;
-          const wx = nx * CELL + CELL / 2;
-          const wy = ny * CELL + CELL / 2;
+          const wx = nx * cell + cell / 2;
+          const wy = ny * cell + cell / 2;
           const d = (wx - x) ** 2 + (wy - y) ** 2;
           if (d < bestD) { bestD = d; best = { x: wx, y: wy, gx: nx, gy: ny }; }
         }
@@ -85,7 +101,7 @@ export class Navigation {
 
   // Line of sight on the nav grid (used to smooth paths).
   lineClear(x1, y1, x2, y2) {
-    const steps = Math.ceil(Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1)) / (CELL * 0.45));
+    const steps = Math.ceil(Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1)) / (this.cell * 0.45));
     for (let i = 0; i <= steps; i++) {
       const t = steps === 0 ? 0 : i / steps;
       if (!this.walkableAt(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t)) return false;
@@ -99,12 +115,14 @@ export class Navigation {
     if (!start || !end) return [];
     if (start.gx === end.gx && start.gy === end.gy) return [{ x: endX, y: endY }];
 
+    const { cols, rows } = this;
+    const maxIterations = Math.max(4000, cols * rows * 2);
     const open = [];
     const openMap = new Map();
-    const closed = new Uint8Array(COLS * ROWS);
-    const came = new Int32Array(COLS * ROWS).fill(-1);
-    const gScore = new Float32Array(COLS * ROWS).fill(Infinity);
-    const fScore = new Float32Array(COLS * ROWS).fill(Infinity);
+    const closed = new Uint8Array(cols * rows);
+    const came = new Int32Array(cols * rows).fill(-1);
+    const gScore = new Float32Array(cols * rows).fill(Infinity);
+    const fScore = new Float32Array(cols * rows).fill(Infinity);
     const si = this.index(start.gx, start.gy);
     const ei = this.index(end.gx, end.gy);
     gScore[si] = 0;
@@ -119,7 +137,7 @@ export class Navigation {
     ];
 
     let iterations = 0;
-    while (open.length && iterations++ < 4000) {
+    while (open.length && iterations++ < maxIterations) {
       // tiny open set, linear pop is fine
       let bestIdx = 0;
       for (let i = 1; i < open.length; i++) if (open[i].f < open[bestIdx].f) bestIdx = i;
@@ -162,10 +180,11 @@ export class Navigation {
       cur = came[cur];
     }
     cells.reverse();
+    const { cell, cols } = this;
     let points = cells.map((i) => {
-      const gx = i % COLS;
-      const gy = Math.floor(i / COLS);
-      return { x: gx * CELL + CELL / 2, y: gy * CELL + CELL / 2 };
+      const gx = i % cols;
+      const gy = Math.floor(i / cols);
+      return { x: gx * cell + cell / 2, y: gy * cell + cell / 2 };
     });
     // Replace the last point with the exact destination if the final cell is clear.
     if (points.length) points[points.length - 1] = { x: endX, y: endY };

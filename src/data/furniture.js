@@ -135,6 +135,13 @@ export const FIXED_OBSTACLES = [
   { x: 556, y: 182, w: 128, h: 62, label: 'pastry case' },
   { x: 728, y: 112, w: 64, h: 96, label: 'fridge' },
   { x: 816, y: 104, w: 112, h: 64, label: 'pantry' },
+  // right-wall bakery sideboard / cake display. It is painted directly into the
+  // room background (drawSideboard in roomArt.js: art x=350..470, y≈120..150),
+  // so it has no furniture sprite of its own. Without this footprint the player
+  // walks straight through the cake stand and into the staff area behind it.
+  // Bounds match the visible top slab/body/legs in screen space: x 694..946,
+  // y 241..301.
+  { x: 694, y: 241, w: 252, h: 60, label: 'bakery display' },
   // fixed architectural plants and reading nook
   { x: 24, y: 108, w: 44, h: 44, label: 'bar plant' },
   { x: 892, y: 108, w: 36, h: 56, label: 'bar shelf plant' },

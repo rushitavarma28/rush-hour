@@ -58,6 +58,19 @@ export class CafeScene extends Phaser.Scene {
     }
 
     this.nav = new Navigation(960, 540);
+    // The player's physics body is 18×13 and its feet sit near the bottom of
+    // the sprite, so a coarse grid with uniform clearance cuts corners too
+    // tightly. A finer, body-aware grid keeps click-to-walk paths physically
+    // traversable (and lets the player route around the counter and bakery
+    // display to the fridge/pantry).
+    // Margins include half a grid cell (4px) so every point inside a walkable
+    // cell clears the solids for the player's 18×13 body (which sits from
+    // y-15 to y-2 relative to the sprite's foot anchor).
+    this.playerNav = new Navigation(960, 540, {
+      cellSize: 8,
+      margin: { left: 14, right: 14, top: 4, bottom: 20 },
+      bounds: { minX: 25, maxX: 935, minY: 111, maxY: 512 },
+    });
     this.physics.world.setBounds(WORLD.x, WORLD.y, WORLD.w, WORLD.h);
 
     this.furnitureManager = new FurnitureManager(this);
@@ -215,9 +228,12 @@ export class CafeScene extends Phaser.Scene {
       },
       {
         id: 'cat', kind: 'object',
-        x: 852, y: 234, range: 86, clickRadius: 38,
+        // The cat naps on the bakery display; the player reaches across its
+        // front from y≈316 (their body blocks against the display at y=301),
+        // so the reach leaves room for that solid counter between them.
+        x: 852, y: 234, range: 98, clickRadius: 38,
         label: 'Pet the café cat',
-        stand: { x: 852, y: 302 },
+        stand: { x: 852, y: 322 },
         action: () => this.petCat(),
       },
     ];

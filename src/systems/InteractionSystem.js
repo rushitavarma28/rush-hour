@@ -97,7 +97,8 @@ export class InteractionSystem {
       this.run(item);
       return;
     }
-    const stand = item.stand || this.scene.nav.nearestWalkable(item.x, item.y + 52) || { x: item.x, y: item.y + 60 };
+    const nav = this.scene.playerNav || this.scene.nav;
+    const stand = item.stand || nav.nearestWalkable(item.x, item.y + 52) || { x: item.x, y: item.y + 60 };
     this.app.ui.toast('Walking over…', 'info', 900);
     this.scene.playerController.walkTo(stand.x, stand.y, () => {
       const close = this.nearest(this.scene.player.sprite.x, this.scene.player.sprite.y);
