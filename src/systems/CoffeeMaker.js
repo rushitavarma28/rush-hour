@@ -1,4 +1,4 @@
-import { RECIPES, INGREDIENTS, INGREDIENT_ORDER } from '../data/recipes.js';
+import { RECIPES, INGREDIENTS, INGREDIENT_ORDER, ADDONS, isTimingStep } from '../data/recipes.js';
 import { bus } from '../game/EventBus.js';
 
 export class CoffeeMaker {
@@ -41,7 +41,9 @@ export class CoffeeMaker {
 
   // selected: counts of each ingredient chosen by the player
   // timings: array of needle accuracy (0..1) for each timing step, in order
-  finish(recipeId, selected, timings) {
+  // opts.requestedAddons: special requests on the order being made (extras
+  //   that fulfil a request are not penalised as mistakes)
+  finish(recipeId, selected, timings, opts = {}) {
     const recipe = RECIPES[recipeId];
     if (!recipe) return { ok: false, reason: 'Unknown recipe' };
     const can = this.canMake(recipeId);
@@ -57,19 +59,24 @@ export class CoffeeMaker {
       }
     }
 
+    const requested = [...new Set(Array.isArray(opts.requestedAddons) ? opts.requestedAddons : [])]
+      .filter((id) => !!ADDONS[id]);
+
     let extras = 0;
+    const addons = [];
     for (const [ing, qty] of Object.entries(selected)) {
       const required = recipe.ingredients[ing] || 0;
-      if (qty > required) extras += qty - required;
+      const over = Math.max(0, (qty || 0) - required);
+      if (!over) continue;
+      const wanted = requested.filter((a) => a === ing).length;
+      extras += Math.max(0, over - wanted);
+      if (ADDONS[ing] && over > 0 && !addons.includes(ing)) addons.push(ing);
     }
 
-    const timingSteps = recipe.steps.filter((s) => ['grind', 'brew', 'steam', 'pour'].includes(s)).length;
-    const timingPenalty = timings.length
-      ? timings.reduce((sum, t) => sum + (1 - Math.max(0, Math.min(1, t))) * 22, 0) / Math.max(1, timingSteps)
-      : 0;
-    // only average over the number of timing steps actually performed
-    const avgTiming = timings.length
-      ? timings.reduce((sum, t) => sum + (1 - Math.max(0, Math.min(1, t))), 0) / timings.length
+    const timingSteps = recipe.steps.filter((s) => isTimingStep(s)).length;
+    const counted = timings.slice(0, Math.max(1, timingSteps));
+    const avgTiming = counted.length
+      ? counted.reduce((sum, t) => sum + (1 - Math.max(0, Math.min(1, t))), 0) / counted.length
       : 0;
     let quality = 100 - avgTiming * 34 - extras * 8;
     quality = Math.round(Math.max(25, Math.min(100, quality)));
@@ -85,6 +92,7 @@ export class CoffeeMaker {
       recipeId,
       quality,
       madeDay: this.state.day,
+      addons,
     };
     this.state.tray.push(drink);
     this.state.daily.drinks += 1;
@@ -93,14 +101,29 @@ export class CoffeeMaker {
     this.app.save?.();
     bus.emit('tray:changed', this.getTray());
     this.app.ui.refreshHud?.();
-    return { ok: true, drink, quality, extras, avgTiming };
+
+    const requestMet = requested.filter((a) => addons.includes(a));
+    const requestMissed = requested.filter((a) => !addons.includes(a));
+    return { ok: true, drink, quality, extras, avgTiming, requestMet, requestMissed };
   }
 
-  findDrinkFor(recipeId) {
-    const matches = this.getTray().filter((d) => d.recipeId === recipeId);
+  // Find a tray drink matching the recipe and every requested addon.
+  findDrinkFor(recipeId, addons = []) {
+    const need = (Array.isArray(addons) ? addons : addons ? [addons] : []).filter(Boolean);
+    const matches = this.getTray().filter((d) => {
+      if (d.recipeId !== recipeId) return false;
+      if (!need.length) return true;
+      const have = Array.isArray(d.addons) ? d.addons : [];
+      return need.every((a) => have.includes(a));
+    });
     if (!matches.length) return null;
     matches.sort((a, b) => b.quality - a.quality);
     return matches[0];
+  }
+
+  // Is there a drink on the tray with the right recipe but the wrong extras?
+  findBaseDrink(recipeId) {
+    return this.getTray().find((d) => d.recipeId === recipeId) || null;
   }
 
   removeDrink(uid) {

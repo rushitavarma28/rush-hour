@@ -1,4 +1,4 @@
-import { INGREDIENTS, INGREDIENT_ORDER, RECIPE_ORDER, RECIPES } from '../data/recipes.js';
+import { INGREDIENTS, INGREDIENT_ORDER, RECIPE_ORDER, RECIPES, DESSERTS, DESSERT_ORDER } from '../data/recipes.js';
 import { FURNITURE, FURNITURE_ORDER } from '../data/furniture.js';
 import { UPGRADES, UPGRADE_ORDER } from '../data/upgrades.js';
 import { esc, money, icon } from './helpers.js';
@@ -55,6 +55,9 @@ export class ShopUI {
     body.querySelectorAll('[data-buy-ing]').forEach((button) => {
       button.addEventListener('click', () => this.buyIngredient(button.dataset.buyIng, Number(button.dataset.qty || 1)));
     });
+    body.querySelectorAll('[data-buy-dessert]').forEach((button) => {
+      button.addEventListener('click', () => this.buyDessert(button.dataset.buyDessert, Number(button.dataset.qty || 1)));
+    });
     body.querySelectorAll('[data-buy-furn]').forEach((button) => {
       button.addEventListener('click', () => this.buyFurniture(button.dataset.buyFurn));
     });
@@ -94,11 +97,41 @@ export class ShopUI {
         </div>
       </div>`;
     }).join('');
+    const dessertRows = DESSERT_ORDER.map((id) => {
+      const d = DESSERTS[id];
+      const unlocked = s.day >= d.unlockDay;
+      if (!unlocked) return '';
+      const qty = this.app.desserts.stock(id);
+      const cost = this.app.desserts.cost(id);
+      const cost3 = Math.round(cost * 3 * 100) / 100;
+      return `<div class="restock-row pastry-row">
+        ${icon(this.app, 'desserts', id)}
+        <div class="restock-copy">
+          <div class="restock-name">${esc(d.name)}</div>
+          <div class="restock-meta">sells for ${money(d.price)} · ${esc(d.desc)}</div>
+        </div>
+        <div class="stock-now ${qty <= 1 ? 'low' : ''}">${qty}<small>in case</small></div>
+        <div class="buy-btns">
+          <button class="btn tiny primary" data-buy-dessert="${id}" data-qty="1" ${s.money >= cost ? '' : 'disabled'}>Bake $${cost.toFixed(2).replace(/\.00$/, '')}<span class="price-small">+1</span></button>
+          <button class="btn tiny" data-buy-dessert="${id}" data-qty="3" ${s.money >= cost3 ? '' : 'disabled'}>×3 $${cost3.toFixed(2).replace(/\.00$/, '')}<span class="price-small">+3</span></button>
+        </div>
+      </div>`;
+    }).join('');
+    const upcoming = [...new Set(DESSERT_ORDER.filter((id) => DESSERTS[id].unlockDay > s.day).map((id) => DESSERTS[id].unlockDay))];
     return `
       <div class="market-note">The market delivers straight to your pantry. Buy a little extra before the afternoon rush — running out mid-order is a sad little tragedy.</div>
       ${rows}
+      <div class="restock-section-title"><span>From the bakery · the pastry case</span><span>${this.app.desserts.totalStock()} in the case</span></div>
+      ${dessertRows || '<div class="market-note">The bakery case opens on Day 1.</div>'}
+      ${upcoming.length ? `<div class="market-note" style="margin-top:4px">More pastries arrive in the case on ${upcoming.map((d) => `Day ${d}`).join(', ')}.</div>` : ''}
       <div class="market-note" style="margin-top:10px">Trays can hold ${this.app.coffee.trayLimit()} drinks. Ingredients are used only when a drink is finished, so experimenting is safe until the last pour.</div>
     `;
+  }
+
+  buyDessert(id, qty) {
+    if (this.app.desserts.buy(id, qty, { silent: true })) {
+      this.render();
+    }
   }
 
   renderFurniture() {

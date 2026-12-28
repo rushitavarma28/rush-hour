@@ -39,11 +39,11 @@ export const UPGRADES = {
     blurb: 'Easier timing · +10% drink price.',
   },
   pastry: {
-    id: 'pastry', name: 'Pastry Case', price: 210,
+    id: 'pastry', name: 'Baker\'s Standing Order', price: 210,
     icon: 'up_pastry',
-    desc: 'A little glass case of croissants. Earns $8 every morning, automatically.',
+    desc: 'A standing order with the bakery around the corner. Pastries cost 20% less to restock, and the display case earns $8 every morning.',
     effect: 'pastry',
-    blurb: '+$8 passive income each day.',
+    blurb: '−20% pastry restock · +$8 each day.',
   },
   plants: {
     id: 'plants', name: 'Window Herb Garden', price: 150,

@@ -1,12 +1,19 @@
 import { Customer } from '../entities/Customer.js';
-import { RECIPES, RECIPE_ORDER } from '../data/recipes.js';
+import {
+  RECIPES, RECIPE_ORDER, DESSERTS, DESSERT_ORDER, ADDONS,
+} from '../data/recipes.js';
 import { RECURRING, WALKINS } from '../data/customers.js';
 import { BARK_LINES } from '../data/dialogue.js';
+import { planForDay, rushAt } from '../data/difficulty.js';
 
 const QUEUE_SLOTS = [
-  { x: 384, y: 304 },
-  { x: 448, y: 336 },
-  { x: 320, y: 336 },
+  // Spread around the rug like an actual line at the counter, so the order
+  // bubbles have room to breathe instead of stacking on top of each other.
+  { x: 480, y: 306 },
+  { x: 280, y: 316 },
+  { x: 680, y: 316 },
+  { x: 408, y: 414 },
+  { x: 560, y: 414 },
 ];
 
 const PHASES = [
@@ -37,6 +44,13 @@ export class CustomerManager {
     this.customerCountToday = 0;
     this.shiftStart = scene.app.state.time;
     this.lastToastDay = 0;
+    this.rushLabel = null;
+    this.eventIndex = 0;
+    this.lastCallShown = false;
+  }
+
+  get plan() {
+    return planForDay(this.app.state.day);
   }
 
   get phase() {
@@ -47,11 +61,27 @@ export class CustomerManager {
   update(dtMs) {
     if (this.stopped) return;
     const state = this.app.state;
+    const plan = this.plan;
+
+    // Timed day notes, then rush-hour transitions.
+    while (this.eventIndex < plan.events.length && state.time >= plan.events[this.eventIndex].at) {
+      const ev = plan.events[this.eventIndex++];
+      if (ev.text) this.app.ui?.toast(ev.text, 'info', 3800);
+    }
+    const rush = rushAt(plan, state.time);
+    const rushLabel = rush?.label || null;
+    if (rushLabel !== this.rushLabel) {
+      if (rushLabel) this.app.ui?.toast(`Rush hour: ${rushLabel}! Orders are stacking up.`, 'warn', 3600);
+      else if (this.rushLabel) this.app.ui?.toast('The rush eases. Take a breath and tidy the tray.', 'success', 3000);
+      this.rushLabel = rushLabel;
+    }
+
     for (const c of [...this.customers]) {
       if (!c.scene) continue;
       c.update(dtMs);
       if (c.patienceExpired) this.expire(c);
     }
+    this.resolveBubbles();
     if (state.time >= 1290) {
       // last call: no new guests
       if (!this.lastCallShown) {
@@ -60,13 +90,14 @@ export class CustomerManager {
       }
       return;
     }
-    if (this.customers.length >= 6) return;
+    const cap = plan.maxCustomers + (rush?.maxBonus || 0);
+    if (this.customers.length >= cap) return;
     this.spawnTimer -= dtMs;
     if (this.spawnTimer <= 0) {
-      const waiters = this.customers.filter((c) => c.state === 'ordering' || c.state === 'entering').length;
+      const waiters = this.customers.filter((c) => c.state === 'ordering' || c.state === 'entering' || c.state === 'toSeat').length;
       const freeSeats = this.getFreeSeats().length;
-      if (waiters >= 3 || freeSeats <= 0) {
-        this.spawnTimer = 4000;
+      if (waiters >= plan.maxWaiters || freeSeats <= 0) {
+        this.spawnTimer = 3200;
         return;
       }
       this.spawnCustomer();
@@ -76,14 +107,17 @@ export class CustomerManager {
 
   nextSpawnDelay() {
     const state = this.app.state;
+    const plan = this.plan;
     const phase = this.phase.id;
-    let base = phase === 'afternoon' ? 23000 : phase === 'morning' ? 28000 : 27000;
-    const repFactor = Math.max(0.72, 1 - (state.reputation - 45) * 0.006);
+    const base = plan.spawn[phase] ?? plan.spawn.afternoon;
+    const repFactor = Math.max(0.68, 1 - (state.reputation - 45) * 0.006);
     const sign = state.upgrades.sign ? 0.82 : 1;
-    const dayFactor = Math.max(0.8, 1 - (state.day - 1) * 0.015);
-    let delay = base * repFactor * sign * dayFactor;
-    delay *= 0.85 + Math.random() * 0.32;
-    return Math.max(11000, delay);
+    const dayFactor = Math.max(0.8, 1 - (state.day - 1) * 0.012);
+    const rush = rushAt(plan, state.time);
+    const rushMul = rush ? rush.spawnMul : 1;
+    let delay = base * repFactor * sign * dayFactor * rushMul;
+    delay *= 0.86 + Math.random() * 0.3;
+    return Math.max(8000, delay);
   }
 
   eligibleRegulars() {
@@ -103,14 +137,16 @@ export class CustomerManager {
   chooseProfile() {
     const eligible = this.eligibleRegulars();
     const activeIds = new Set(this.customers.map((c) => c.id));
-    if (eligible.length && Math.random() < 0.88) {
+    if (eligible.length && Math.random() < this.plan.regularChance) {
       // favour characters whose next chapter is ready
       const withBeat = eligible.filter((c) => this.story.beatReady(c.id));
-      const chosen = withBeat.length ? pick(withBeat) : pick(eligible);
+      const chosen = withBeat.length && Math.random() < 0.7 ? pick(withBeat) : pick(eligible);
       return { profile: chosen, isRegular: true };
     }
-    const pool = WALKINS.filter((w) => !activeIds.has(w.id));
-    return { profile: pick(pool.length ? pool : WALKINS), isRegular: false };
+    const day = this.app.state.day;
+    const pool = WALKINS.filter((w) => (w.minDay || 1) <= day && !activeIds.has(w.id));
+    const fallback = WALKINS.filter((w) => (w.minDay || 1) <= day);
+    return { profile: pick(pool.length ? pool : (fallback.length ? fallback : WALKINS)), isRegular: false };
   }
 
   orderedDrinksFor(profile) {
@@ -118,12 +154,67 @@ export class CustomerManager {
     const unlocked = state.unlockedRecipes.filter((id) => RECIPES[id]);
     const pref = Array.isArray(profile.preferred) ? profile.preferred : [profile.preferred];
     const validPref = pref.filter((id) => unlocked.includes(id));
+    const order = this.plan;
     if (validPref.length && Math.random() < 0.72) return pick(validPref);
+    // Lean gently toward drinks that have been on the menu a little while.
+    const newer = unlocked.filter((id) => RECIPES[id].unlock);
+    if (newer.length && Math.random() < Math.min(0.45, 0.18 + (order.day - 2) * 0.06)) return pick(newer);
     return pick(unlocked.length ? unlocked : ['espresso']);
+  }
+
+  pickDessert() {
+    const day = this.app.state.day;
+    const unlocked = DESSERT_ORDER.filter((id) => DESSERTS[id] && DESSERTS[id].unlockDay <= day);
+    if (!unlocked.length) return null;
+    // Pastries in the case are more likely to be ordered than empty slots.
+    const weighted = [];
+    for (const id of unlocked) {
+      const weight = (this.app.desserts?.stock(id) || 0) > 0 ? 3 : 1;
+      for (let i = 0; i < weight; i++) weighted.push(id);
+    }
+    return pick(weighted);
+  }
+
+  pickAddons() {
+    const plan = this.plan;
+    if (!plan.maxAddons || !plan.addonPool.length) return [];
+    if (Math.random() >= plan.addonChance) return [];
+    const pool = [...plan.addonPool];
+    const out = [];
+    const count = plan.maxAddons >= 2 && Math.random() < 0.26 ? 2 : 1;
+    while (out.length < count && pool.length) {
+      const idx = Math.floor(Math.random() * pool.length);
+      const [id] = pool.splice(idx, 1);
+      if (ADDONS[id]) out.push(id);
+    }
+    return out;
+  }
+
+  generateOrder(profile) {
+    const state = this.app.state;
+    const plan = this.plan;
+    const drinkId = this.orderedDrinksFor(profile);
+    const addons = this.pickAddons();
+    let dessertId = null;
+    if (Math.random() < plan.dessertChance) dessertId = this.pickDessert();
+    if (addons.length) state.daily.specialsOffered += 1;
+    return {
+      orderId: `o${this.uidCounter + 1}_${Math.floor(Math.random() * 1000)}`,
+      drinkId,
+      addons,
+      dessertId,
+      taken: false,
+      drinkServed: false,
+      dessertServed: false,
+      served: false,
+    };
   }
 
   spawnCustomer(forcedProfile = null) {
     const state = this.app.state;
+    if (typeof forcedProfile === 'string') {
+      forcedProfile = RECURRING[forcedProfile] || WALKINS.find((w) => w.id === forcedProfile) || null;
+    }
     const choice = forcedProfile ? { profile: forcedProfile, isRegular: !!RECURRING[forcedProfile.id] } : this.chooseProfile();
     const profile = choice.profile;
     const uid = `c${++this.uidCounter}_${profile.id}`;
@@ -131,16 +222,16 @@ export class CustomerManager {
       uid, isRegular: choice.isRegular, x: 480, y: 507,
     });
     customer.phase = this.phase.id;
-    const orderId = this.orderedDrinksFor(profile);
-    customer.setOrder({ drinkId: orderId, taken: false, served: false, orderId: `o${this.uidCounter}` });
+    const order = this.generateOrder(profile);
+    customer.setOrder(order);
     this.customers.push(customer);
     this.customerCountToday++;
     this.app.audio.play('bell', 0.7);
 
     if (choice.isRegular) {
       const rel = state.relationships[profile.id];
-      rel.lastDay = state.day;
-      const first = !rel.met;
+      if (rel) rel.lastDay = state.day;
+      const first = rel && !rel.met;
       if (first) {
         this.scene.time.delayedCall(900, () => {
           this.app.ui.toast(`${profile.name} is here — first visit.`, 'success');
@@ -180,6 +271,18 @@ export class CustomerManager {
     }
   }
 
+  patienceFor(customer) {
+    const state = this.app.state;
+    const plan = this.plan;
+    const comfy = state.upgrades.comfy ? 0.25 : 0;
+    const furniturePatience = this.furniture.patienceBonus();
+    const rush = rushAt(plan, state.time);
+    const rushFactor = rush ? 0.93 : 1;
+    const base = (customer.isRegular ? 62 : 52) * (customer.profile.patience ?? 1);
+    const seconds = base * (1 + comfy) * furniturePatience * plan.patienceScale * rushFactor;
+    return Math.max(16, seconds);
+  }
+
   arriveAtQueue(customer) {
     if (customer.state === 'leaving' || !customer.container) return;
     customer.state = 'ordering';
@@ -187,11 +290,9 @@ export class CustomerManager {
     customer.playIdle();
     if (!customer.order) return;
     customer.setOrder(customer.order);
-    const comfy = this.app.state.upgrades.comfy ? 0.25 : 0;
-    const furniturePatience = this.furniture.patienceBonus();
-    const patience = (customer.isRegular ? 62 : 52) * (customer.profile.patience ?? 1) * (1 + comfy) * furniturePatience;
-    customer.startPatience(patience);
-    customer.bubble.setVisible(true);
+    customer.startPatience(this.patienceFor(customer));
+    customer.bubble.setVisible(false).setAlpha(0);
+    customer.showBubble();
   }
 
   getFreeSeats() {
@@ -216,16 +317,28 @@ export class CustomerManager {
     }
   }
 
+  describeOrder(order) {
+    const recipe = RECIPES[order.drinkId];
+    const bits = [recipe.name];
+    if (order.dessertId && DESSERTS[order.dessertId]) bits.push(DESSERTS[order.dessertId].name);
+    let extra = '';
+    if (order.addons?.length) {
+      extra = ` · ${order.addons.map((a) => ADDONS[a]?.label || a).join(', ')}`;
+    }
+    return `${bits.join(' + ')}${extra}`;
+  }
+
   takeOrder(customer) {
     if (!customer.order || customer.order.taken) return false;
     customer.order.taken = true;
     this.freeQueueSlot(customer);
     this.app.audio.play('order', 0.65);
     const seat = this.reserveSeat(customer);
+    const first = customer.name.split(' ')[0];
     if (seat) {
       customer.state = 'toSeat';
       customer.showBubble();
-      this.app.ui.toast(`Order taken: ${RECIPES[customer.order.drinkId].name} for ${customer.name.split(' ')[0]}.`, 'success');
+      this.app.ui.toast(`Order taken: ${this.describeOrder(customer.order)} for ${first}.`, 'success', 3600);
       const points = this.nav.findPath(customer.x, customer.y, seat.x, seat.y);
       const goSeat = () => {
         if (!customer.container) return;
@@ -243,38 +356,125 @@ export class CustomerManager {
     } else {
       // stay at the bar; drink can be served here
       customer.state = 'ordering';
-      this.app.ui.toast(`Order taken: ${RECIPES[customer.order.drinkId].name} (no free seats).`, 'warn');
+      this.app.ui.toast(`Order taken: ${this.describeOrder(customer.order)} (no free seats).`, 'warn', 3600);
     }
     this.scene.refreshOrdersHud?.();
     return true;
   }
 
   findServingDrink(customer) {
-    return this.coffeeMaker.findDrinkFor(customer.order.drinkId);
+    if (!customer.order) return null;
+    return this.coffeeMaker.findDrinkFor(customer.order.drinkId, customer.order.addons || []);
   }
 
+  orderComplete(customer) {
+    const o = customer.order;
+    return !!o && !!o.drinkServed && (!o.dessertId || !!o.dessertServed);
+  }
+
+  // Main interaction with a guest: take the order, or hand over whatever
+  // part of it is ready (drink first, then the dessert from the case).
   serve(customer) {
-    if (!customer.order || !customer.order.taken) {
-      if (customer.order && !customer.order.taken) {
-        return this.takeOrder(customer);
+    if (!customer.order) return false;
+    if (!customer.order.taken) return this.takeOrder(customer);
+    if (customer.order.served || customer.state === 'leaving') return false;
+    const order = customer.order;
+    const first = customer.name.split(' ')[0];
+
+    if (!order.drinkServed) {
+      const drink = this.findServingDrink(customer);
+      if (drink) return this.serveDrink(customer, drink);
+    } else if (customer.servedDrink) {
+      // already handed over
+    }
+
+    if (order.dessertId && !order.dessertServed) {
+      const dessert = DESSERTS[order.dessertId];
+      if (this.app.desserts?.stock(order.dessertId) > 0) return this.serveDessert(customer);
+      this.app.ui.toast(`The pastry case is out of ${dessert.name}. Restock it at the case or the market.`, 'warn', 3600);
+      return false;
+    }
+
+    if (!order.drinkServed) {
+      const recipe = RECIPES[order.drinkId];
+      const base = this.coffeeMaker.findBaseDrink(order.drinkId);
+      const addonNames = (order.addons || []).map((a) => ADDONS[a]?.label || a).join(' + ');
+      if (base && order.addons?.length) {
+        this.app.ui.toast(`That ${recipe.name} needs ${addonNames} for ${first}. Make one with the special request.`, 'warn', 4200);
+      } else {
+        this.app.ui.toast(`No ${recipe.name} on your tray. Make one at the espresso bar.`, 'warn', 3400);
       }
-      return false;
     }
-    if (customer.order.served) return false;
-    const drink = this.findServingDrink(customer);
-    if (!drink) {
-      const r = RECIPES[customer.order.drinkId];
-      this.app.ui.toast(`No ${r.name} on your tray. Make one at the espresso machine.`, 'warn');
-      return false;
-    }
+    return false;
+  }
+
+  serveDrink(customer, drink) {
+    const order = customer.order;
     this.coffeeMaker.removeDrink(drink.uid);
-    customer.order.served = true;
+    customer.servedDrink = {
+      uid: drink.uid,
+      recipeId: drink.recipeId,
+      quality: drink.quality,
+      addons: [...(drink.addons || [])],
+    };
+    order.drinkServed = true;
+    customer.popEmote(drink.quality >= 80 ? 'fx_heart' : 'fx_sparkle');
+    customer.setHighlight(false);
+    this.app.audio.play('success', 0.4);
+
+    if (this.orderComplete(customer)) {
+      return this.completeOrder(customer);
+    }
+    customer.setOrder(order);
+    const recipe = RECIPES[order.drinkId];
+    const dessert = DESSERTS[order.dessertId];
+    this.app.ui.toast(`${recipe.name} served. ${customer.name.split(' ')[0]} is still waiting on the ${dessert.name.toLowerCase()}.`, 'success', 3000);
+    this.scene.refreshOrdersHud?.();
+    this.app.save?.();
+    return true;
+  }
+
+  serveDessert(customer, opts = {}) {
+    const order = customer.order;
+    if (!order || !order.taken || order.served) return false;
+    if (!order.dessertId || order.dessertServed) return false;
+    const dessert = DESSERTS[order.dessertId];
+    if (!dessert || !this.app.desserts) return false;
+    if (this.app.desserts.stock(order.dessertId) <= 0) {
+      this.app.ui.toast(`The pastry case is out of ${dessert.name}. Restock it at the case or the market.`, 'warn', 3600);
+      return false;
+    }
+    this.app.desserts.consume(order.dessertId, 1);
+    order.dessertServed = true;
+    this.app.state.daily.dessertsSold += 1;
+    this.app.state.stats.dessertsSold += 1;
+    customer.popEmote('fx_sparkle');
+    this.app.audio.play('click', 0.5);
+
+    if (this.orderComplete(customer)) {
+      return this.completeOrder(customer);
+    }
+    customer.setOrder(order);
+    const recipe = RECIPES[order.drinkId];
+    const first = customer.name.split(' ')[0];
+    const lead = opts.fromCase ? `${dessert.name} handed over to ${first}.` : `${dessert.name} served.`;
+    this.app.ui.toast(`${lead} A ${recipe.name} is still on the way.`, 'success', 3000);
+    this.scene.refreshOrdersHud?.();
+    this.app.save?.();
+    return true;
+  }
+
+  completeOrder(customer) {
+    const order = customer.order;
+    const drink = customer.servedDrink;
+    if (!drink) return false;
+    order.served = true;
     customer.state = 'served';
     customer.patienceActive = false;
     customer.hideBubble();
     const patience = customer.patienceRatio();
-    const payment = this.economy.serveCustomer(customer, drink, patience);
-    customer.popEmote(drink.quality >= 80 ? 'fx_heart' : 'fx_sparkle');
+    const payment = this.economy.serveCustomer(customer, drink, patience, order);
+    customer.popEmote(drink.quality >= 80 || payment.specialsMet ? 'fx_heart' : 'fx_sparkle');
     customer.setHighlight(false);
 
     const rel = this.app.state.relationships[customer.id];
@@ -287,9 +487,10 @@ export class CustomerManager {
     this.app.state.stats.customersServed += 1;
     if (drink.quality >= 90) this.app.state.stats.perfectDrinks += 1;
 
+    const score = drink.quality + (payment.specialsMet ? 4 : 0) + (order.dessertId ? 2 : 0);
     const reaction = customer.profile.reaction
-      ? drink.quality >= 82 ? customer.profile.reaction.great
-        : drink.quality >= 58 ? customer.profile.reaction.ok
+      ? score >= 82 ? customer.profile.reaction.great
+        : score >= 58 ? customer.profile.reaction.ok
           : customer.profile.reaction.bad
       : pick(BARK_LINES.thanks);
     this.scene.showCustomerLine(customer, reaction);
@@ -304,7 +505,7 @@ export class CustomerManager {
 
     // story beat after a short, natural pause
     const scene = this.scene;
-    scene.time.delayedCall(650, () => {
+    scene.time.delayedCall(700, () => {
       if (!customer.container) return;
       this.story.triggerBeat(customer);
     });
@@ -367,11 +568,16 @@ export class CustomerManager {
 
   getActiveOrders() {
     return this.customers
-      .filter((c) => c.order && c.order.taken && !c.order.served)
+      .filter((c) => c.order && c.order.taken && !c.order.served && c.state !== 'leaving')
       .map((c) => ({
         customerId: c.uid,
         customerName: c.name,
+        orderId: c.order.orderId,
         drinkId: c.order.drinkId,
+        addons: [...(c.order.addons || [])],
+        dessertId: c.order.dessertId || null,
+        drinkServed: !!c.order.drinkServed,
+        dessertServed: !!c.order.dessertServed,
         patience: c.patienceRatio(),
         state: c.state,
         isRegular: c.isRegular,
@@ -382,15 +588,18 @@ export class CustomerManager {
     return this.customers
       .filter((c) => c.state !== 'leaving')
       .map((c) => {
-        let label = `Talk to ${c.name.split(' ')[0]}`;
-        if (c.state === 'ordering' && c.order && !c.order.taken) label = `Take ${c.name.split(' ')[0]}'s order`;
-        else if (c.state === 'ordering' && c.order?.taken) {
+        const first = c.name.split(' ')[0];
+        let label = `Talk to ${first}`;
+        const o = c.order;
+        if (c.state === 'ordering' && o && !o.taken) label = `Take ${first}'s order`;
+        else if (c.state === 'served') label = `Chat with ${first}`;
+        else if (o?.taken && !o.served) {
           const drink = this.findServingDrink(c);
-          label = drink ? `Serve ${RECIPES[c.order.drinkId].name}` : `Check on ${c.name.split(' ')[0]}`;
-        } else if (c.state === 'seated') {
-          const drink = this.findServingDrink(c);
-          label = drink ? `Serve ${RECIPES[c.order.drinkId].name}` : `Check on ${c.name.split(' ')[0]}`;
-        } else if (c.state === 'served') label = `Chat with ${c.name.split(' ')[0]}`;
+          const dessert = o.dessertId && !o.dessertServed ? DESSERTS[o.dessertId] : null;
+          if (!o.drinkServed && drink) label = `Serve ${RECIPES[o.drinkId].name}`;
+          else if (dessert && (this.app.desserts?.stock(o.dessertId) || 0) > 0) label = `Serve ${dessert.name}`;
+          else label = `Check on ${first}`;
+        }
         return {
           id: `customer_${c.uid}`,
           kind: 'customer',
@@ -408,6 +617,73 @@ export class CustomerManager {
           },
         };
       });
+  }
+
+  // Nudge visible order bubbles apart so neighbours never hide each other's
+  // order. Neighbours sharing a row slide sideways; cards that cannot fit
+  // side by side lift above one another, their tails following the guest.
+  resolveBubbles() {
+    const active = [];
+    for (const c of this.customers) {
+      if (!c._layout || !c.container.visible) continue;
+      if (c.state === 'leaving' || c.state === 'served') continue;
+      if (!c.bubble.visible || c.bubble.alpha < 0.05) continue;
+      const L = c._layout;
+      active.push({
+        c,
+        x: c.container.x + L.left,
+        y: c.container.y - 50 + L.top,
+        w: L.w,
+        h: L.h,
+        // Solve from a clean slate each frame: starting from last frame's
+        // offsets lets crowded bubbles drift further away every frame
+        // (long spike tails) instead of settling at the smallest nudge.
+        dx: 0,
+        dy: 0,
+      });
+    }
+    if (!active.length) return;
+    if (active.length === 1) {
+      active[0].c.setBubbleOffset(0, 0);
+      return;
+    }
+    const PAD = 6;
+    const MAX_DX = 62;
+    const MAX_DY = -72;
+    const TOP_LIMIT = 138;
+    for (let pass = 0; pass < 14; pass++) {
+      let moved = false;
+      for (let i = 0; i < active.length; i++) {
+        const a = active[i];
+        for (let j = i + 1; j < active.length; j++) {
+          const b = active[j];
+          const ax1 = a.x + a.dx; const ay1 = a.y + a.dy;
+          const bx1 = b.x + b.dx; const by1 = b.y + b.dy;
+          const ox = Math.min(ax1 + a.w, bx1 + b.w) - Math.max(ax1, bx1) + PAD;
+          const oy = Math.min(ay1 + a.h, by1 + b.h) - Math.max(ay1, by1) + PAD;
+          if (ox <= 0 || oy <= 0) continue;
+          moved = true;
+          if (ox <= oy) {
+            // Side by side: slide apart.
+            const dir = (ax1 + a.w / 2) <= (bx1 + b.w / 2) ? -1 : 1;
+            a.dx += dir * ox * 0.5;
+            b.dx -= dir * ox * 0.5;
+          } else {
+            // Stacked: lift the higher card above the lower one.
+            const upper = (ay1 + a.h / 2) <= (by1 + b.h / 2) ? a : b;
+            upper.dy -= oy;
+          }
+        }
+      }
+      for (const it of active) {
+        const minDx = 8 - it.x;
+        const maxDx = 952 - (it.x + it.w);
+        it.dx = Math.max(minDx, Math.min(maxDx, Math.max(-MAX_DX, Math.min(MAX_DX, it.dx))));
+        it.dy = Math.min(0, Math.max(MAX_DY, it.dy, TOP_LIMIT - it.y));
+      }
+      if (!moved) break;
+    }
+    for (const it of active) it.c.setBubbleOffset(it.dx, it.dy);
   }
 
   dismissAll(early = false) {

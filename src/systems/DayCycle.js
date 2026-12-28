@@ -1,4 +1,10 @@
 import { ensureRecipeUnlocks, resetDaily } from './SaveManager.js';
+import { DESSERTS, DESSERT_ORDER } from '../data/recipes.js';
+
+// Which pastries join the case when the calendar turns to `day`?
+export function dessertsForDay(day) {
+  return DESSERT_ORDER.filter((id) => DESSERTS[id]?.unlockDay === day);
+}
 
 export const OPEN_TIME = 7 * 60;
 export const CLOSE_TIME = 22 * 60;
@@ -91,6 +97,8 @@ export function finalizeDay(app, early = false) {
   for (const name of report.newRecipes) {
     state.daily.unlocks.push(`Recipe learned: ${name}`);
   }
+  // A little preview of what lands in the bakery case tomorrow.
+  report.newDesserts = dessertsForDay(state.day + 1).map((id) => DESSERTS[id].name);
   state.stats.daysPlayed += 1;
   app.save();
   return report;
@@ -102,11 +110,22 @@ export function beginNextDay(app) {
   state.time = OPEN_TIME;
   resetDaily(state);
   const unlocked = ensureRecipeUnlocks(state);
+  // New pastries arrive with a small welcome batch so the first guest who
+  // asks for one is not met with an empty shelf.
+  const newDesserts = dessertsForDay(state.day);
+  for (const id of newDesserts) {
+    const have = Math.max(0, Math.floor(Number(state.desserts?.[id]) || 0));
+    if (state.day > 1 && have < 2) state.desserts[id] = 2;
+  }
   const scene = app.game.scene.getScene('Cafe');
   app.save();
   if (scene && scene.scene.isActive()) scene.scene.restart();
   else app.game.scene.start('Cafe');
   if (unlocked.length) {
-    setTimeout(() => app.ui.toast(`New recipe${unlocked.length > 1 ? 's' : ''}: ${unlocked.join(', ')}`, 'success'), 900);
+    setTimeout(() => app.ui.toast(`New recipe${unlocked.length > 1 ? 's' : ''}: ${unlocked.join(', ')}`, 'success', 4200), 900);
+  }
+  if (newDesserts.length) {
+    const names = newDesserts.map((id) => DESSERTS[id].name).join(', ');
+    setTimeout(() => app.ui.toast(`New in the pastry case: ${names} — two of each are on the shelf.`, 'success', 4600), unlocked.length ? 2300 : 900);
   }
 }

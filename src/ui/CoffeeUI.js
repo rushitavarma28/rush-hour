@@ -1,4 +1,4 @@
-import { RECIPES, RECIPE_ORDER, INGREDIENTS, INGREDIENT_ORDER, STEPS, isTimingStep } from '../data/recipes.js';
+import { RECIPES, RECIPE_ORDER, INGREDIENTS, INGREDIENT_ORDER, STEPS, ADDONS, DESSERTS, isTimingStep } from '../data/recipes.js';
 import { esc, icon, money } from './helpers.js';
 
 const QUALITY_WORDS = {
@@ -38,11 +38,45 @@ export class CoffeeUI {
     this.feedback = '';
     this.result = null;
     this.pendingNext = null;
+    this.requestOrderId = null;
     this._key = (event) => this.onKey(event);
   }
 
   get recipe() {
     return RECIPES[this.recipeId] || null;
+  }
+
+  activeOrders() {
+    return this.ui.scene?.customerManager?.getActiveOrders?.() || [];
+  }
+
+  // The order this brew is trying to fulfil. Keeps the same guest pinned while
+  // the modal is open, and falls back to any waiting guest for this recipe.
+  matchingOrder() {
+    const orders = this.activeOrders().filter((o) => o.drinkId === this.recipeId && !o.drinkServed);
+    if (!orders.length) return null;
+    const pinned = orders.find((o) => o.orderId === this.requestOrderId);
+    if (pinned) return pinned;
+    // Prefer the most urgent guest, then one whose request we can actually fill.
+    orders.sort((a, b) => a.patience - b.patience);
+    return orders[0];
+  }
+
+  requestAddons() {
+    const o = this.matchingOrder();
+    return o?.addons ? [...o.addons] : [];
+  }
+
+  pinRequest(preferRecipe = false) {
+    const orders = this.activeOrders().filter((o) => o.drinkId === this.recipeId && !o.drinkServed);
+    if (!orders.length) {
+      this.requestOrderId = null;
+      return;
+    }
+    orders.sort((a, b) => a.patience - b.patience);
+    const current = orders.find((o) => o.orderId === this.requestOrderId);
+    if (current && !preferRecipe) return;
+    this.requestOrderId = orders[0].orderId;
   }
 
   openStation(recipeId = null) {
@@ -56,10 +90,15 @@ export class CoffeeUI {
     this.steps = [];
     this.stepIndex = 0;
     this.timings = [];
+    this.requestOrderId = null;
     if (!this.recipeId) {
+      // If someone is waiting, open on their drink; otherwise the first recipe.
+      const waiting = this.activeOrders().filter((o) => !o.drinkServed)
+        .sort((a, b) => a.patience - b.patience)[0];
       const first = RECIPE_ORDER.find((id) => this.app.state.unlockedRecipes.includes(id));
-      this.recipeId = first || null;
+      this.recipeId = waiting?.drinkId || first || null;
     }
+    this.pinRequest(true);
     this.modal = this.ui.openWindow({
       title: 'The Espresso Bar',
       sub: 'pick a drink, then build it',
@@ -111,13 +150,16 @@ export class CoffeeUI {
       this.bodyEl.innerHTML = '<div class="recipe-detail"><div class="result-title">No recipes yet</div><p class="recipe-blurb">Unlock a recipe to start brewing.</p></div>';
       return;
     }
-    const orders = this.ui.scene?.customerManager?.getActiveOrders?.() || [];
-    const matching = orders.find((o) => o.drinkId === this.recipeId);
+    const orders = this.activeOrders();
+    const matching = this.matchingOrder();
+    const reqAddons = matching?.addons || [];
+    const reqLabels = reqAddons.map((a) => ADDONS[a]?.label || a);
     const head = `
       <div class="coffee-head-strip">
         ${matching
-          ? `<div class="coffee-order-tag">${icon(this.app, 'drinks', matching.drinkId)}<span><span class="tag-label">waiting</span><br><b>${esc(matching.customerName.split(' ')[0])}</b></span></div>`
+          ? `<div class="coffee-order-tag ${reqAddons.length ? 'special' : ''}">${icon(this.app, 'drinks', matching.drinkId)}<span><span class="tag-label">${reqAddons.length ? 'special request' : 'waiting'}</span><br><b>${esc(matching.customerName.split(' ')[0])}</b>${reqAddons.length ? ` <i>＋ ${esc(reqLabels.join(' + '))}</i>` : ''}</span></div>`
           : '<div class="coffee-order-tag"><span class="tag-label">free pour</span> <b>no order selected</b></div>'}
+        ${matching?.dessertId ? `<div class="coffee-order-tag side">${icon(this.app, 'desserts', matching.dessertId)}<span><span class="tag-label">also waiting</span><br><b>${esc(DESSERTS[matching.dessertId]?.name || matching.dessertId)}</b></span></div>` : ''}
         <span class="coffee-head-hint">Tray ${(s.tray || []).length} / ${this.app.coffee.trayLimit()} · Esc to step away</span>
       </div>
     `;
@@ -128,15 +170,16 @@ export class CoffeeUI {
           ${RECIPE_ORDER.map((id) => {
             const recipe = RECIPES[id];
             const unlocked = s.unlockedRecipes.includes(id);
-            const ordered = orders.some((o) => o.drinkId === id);
+            const ordered = orders.some((o) => o.drinkId === id && !o.drinkServed);
             return `<button class="recipe-item ${id === this.recipeId ? 'selected' : ''} ${unlocked ? '' : 'locked'}" data-recipe="${id}" ${unlocked ? '' : 'disabled'}>
               ${icon(this.app, 'drinks', id)}
               <span class="recipe-copy">
                 <span class="recipe-name">${esc(recipe.name)}</span>
-                <span class="recipe-meta"><span class="recipe-price">${money(recipe.price)}</span> · diff ${recipe.difficulty}/3</span>
+                ${unlocked
+                  ? `<span class="recipe-meta"><span class="recipe-price">${money(recipe.price)}</span> · diff ${recipe.difficulty}/3</span>`
+                  : `<span class="recipe-lock">${esc(recipe.unlock?.note || 'locked')}</span>`}
               </span>
               ${ordered ? '<span class="order-dot" title="Someone ordered this"></span>' : ''}
-              ${unlocked ? '' : `<span class="locked">${esc(recipe.unlock?.note || 'locked')}</span>`}
             </button>`;
           }).join('')}
         </div>
@@ -147,16 +190,30 @@ export class CoffeeUI {
     const ingredients = this.renderIngredients();
     this.bodyEl.innerHTML = `${head}<div class="coffee-body">${rail}${station}${ingredients}</div>`;
     this.wire();
+    requestAnimationFrame(() => {
+      this.bodyEl?.querySelector('.recipe-item.selected')?.scrollIntoView?.({ block: 'nearest' });
+    });
   }
 
   renderIngredients() {
     const s = this.app.state;
     const r = this.recipe;
+    const reqAddons = this.requestAddons();
     const selectedTotal = INGREDIENT_ORDER.reduce((sum, id) => sum + (this.selected[id] || 0), 0);
-    const extras = INGREDIENT_ORDER.reduce((sum, id) => {
-      const required = r?.ingredients[id] || 0;
-      return sum + Math.max(0, (this.selected[id] || 0) - required);
-    }, 0);
+    const extraLines = [];
+    for (const id of INGREDIENT_ORDER) {
+      const over = Math.max(0, (this.selected[id] || 0) - (r?.ingredients[id] || 0));
+      if (!over) continue;
+      const wanted = reqAddons.includes(id);
+      const label = ADDONS[id]?.short || INGREDIENTS[id].short;
+      if (wanted) {
+        extraLines.push(`<div class="ing-extra good">✓ ${esc(label)} — special request met</div>`);
+      } else if (ADDONS[id]) {
+        extraLines.push(`<div class="ing-extra bad">＋ ${esc(label)} — not requested (quality penalty)</div>`);
+      } else {
+        extraLines.push(`<div class="ing-extra bad">＋ ${over} extra ${esc(INGREDIENTS[id].short)} — quality penalty</div>`);
+      }
+    }
     return `
       <div class="ingredients-col">
         <div class="ingredients-title"><span>Ingredients</span><span>${selectedTotal} in cup</span></div>
@@ -165,12 +222,16 @@ export class CoffeeUI {
             const owned = s.inventory[id] || 0;
             const chosen = this.selected[id] || 0;
             const required = r?.ingredients[id] || 0;
-            const wrong = chosen > required;
-            return `<button class="ingredient-btn ${chosen ? 'selected' : ''} ${wrong ? 'wrong' : ''}" data-ing="${id}" ${owned <= chosen || this.phase !== 'prep' ? 'disabled' : ''} title="${esc(INGREDIENTS[id].name)}">
+            const wrong = chosen > required && !reqAddons.includes(id);
+            const wanted = reqAddons.includes(id);
+            const met = wanted && chosen > required;
+            return `<button class="ingredient-btn ${chosen ? 'selected' : ''} ${wrong ? 'wrong' : ''} ${wanted ? 'requested' : ''} ${met ? 'met' : ''}" data-ing="${id}" ${owned <= chosen || this.phase !== 'prep' ? 'disabled' : ''} title="${esc(INGREDIENTS[id].name)} · ${owned} in stock${wanted ? ' · special request' : ''}">
               ${chosen ? `<span class="ing-count">${chosen}</span>` : ''}
               ${icon(this.app, 'ingredients', id)}
-              <span class="ing-name">${esc(INGREDIENTS[id].short)}</span>
-              <span class="ing-owned">${owned} in stock</span>
+              <span class="ing-copy">
+                <span class="ing-name">${esc(INGREDIENTS[id].short)}${required ? ` <i>×${required}</i>` : ''}</span>
+                <span class="ing-owned">${owned} in stock${wanted ? (met ? ' · ✓' : ' · ＋') : ''}</span>
+              </span>
             </button>`;
           }).join('')}
         </div>
@@ -180,7 +241,7 @@ export class CoffeeUI {
             const ok = chosen >= qty;
             return `<div style="color:${ok ? 'var(--sage-dark)' : 'var(--danger)'}">${ok ? '✓' : '·'} ${qty}× ${esc(INGREDIENTS[id].short)} ${chosen >= qty ? '' : `(${chosen}/${qty})`}</div>`;
           }).join('') : ''}
-          ${extras ? `<div style="color:var(--danger);margin-top:2px">${extras} extra ingredient${extras > 1 ? 's' : ''} — quality penalty</div>` : ''}
+          ${extraLines.join('')}
         </div>
         <button class="btn tiny ingredient-clear" data-clear ${selectedTotal ? '' : 'disabled'}>Clear cup</button>
       </div>
@@ -190,6 +251,8 @@ export class CoffeeUI {
   renderStation() {
     const r = this.recipe;
     const can = this.app.coffee.canMake(this.recipeId);
+    const reqAddons = this.requestAddons();
+    const reqLabels = reqAddons.map((a) => ADDONS[a]?.short || a);
     if (this.phase === 'prep') {
       return `
         <div class="station-col">
@@ -202,6 +265,7 @@ export class CoffeeUI {
               <div class="station-step-kicker">On the menu</div>
               <div class="station-step-title">${esc(r.name)}</div>
               <div class="station-step-desc">${esc(r.blurb)}</div>
+              ${reqAddons.length ? `<div class="special-request-note"><b>Special request:</b> add ${reqAddons.map((a, i) => `${i ? ' + ' : ''}<span class="req-chip">${esc(ADDONS[a]?.short || a)}</span>`).join('')} to the cup on top of the recipe.</div>` : ''}
               ${can.ok ? '' : `<div class="station-warning">${esc(can.reason)} — restock at the market or free up your tray.</div>`}
               <div class="recipe-facts" style="justify-content:flex-start;margin-top:7px">
                 <span class="recipe-fact"><b>${money(r.price)}</b></span>
@@ -214,7 +278,7 @@ export class CoffeeUI {
             <div class="step-pips">
               ${r.steps.map((step, i) => `<span class="step-pip ${i === 0 ? 'active' : ''}">${esc(STEPS[step].short)}</span>`).join('')}
             </div>
-            <div class="timing-hint" style="margin-top:10px">Add the ingredients, then <b>START</b> — the timing steps come next.</div>
+            <div class="timing-hint" style="margin-top:10px">Add the ingredients${reqAddons.length ? ` <b>plus the requested ${esc(reqLabels.join(' + '))}</b>` : ''}, then <b>START</b> — the timing steps come next.</div>
           </div>
           <div class="station-actions">
             <button class="btn primary" data-start ${this.canStart() ? '' : 'disabled'}>Start brewing</button>
@@ -274,6 +338,15 @@ export class CoffeeUI {
     const [stamp, copy] = qualityWord(result.quality);
     const stars = Math.max(1, Math.min(5, Math.round(result.quality / 20)));
     const cls = result.quality >= 82 ? '' : result.quality >= 60 ? 'meh' : 'bad';
+    const met = result.requestMet || [];
+    const missed = result.requestMissed || [];
+    const hadRequest = met.length + missed.length > 0;
+    const addonLine = (result.drink?.addons || []).length
+      ? `<div class="result-detail" style="margin-top:3px">In the cup: <b>${esc((result.drink.addons || []).map((a) => ADDONS[a]?.short || a).join(' + '))}</b></div>`
+      : '';
+    const requestLine = hadRequest
+      ? `<div class="result-request ${missed.length ? 'bad' : 'good'}">${missed.length ? `Special request not met — ${esc(missed.map((a) => ADDONS[a]?.short || a).join(' + '))} still needed` : `Special request met: ${esc(met.map((a) => ADDONS[a]?.short || a).join(' + '))} ✓`}</div>`
+      : '';
     return `
       <div class="station-col">
         <div class="station-done">
@@ -282,6 +355,8 @@ export class CoffeeUI {
           <div class="result-quality">${Array.from({ length: 5 }, (_, i) => `<span class="star ${i < stars ? '' : 'dim'}">★</span>`).join('')}</div>
           <div class="result-detail">${esc(copy)}</div>
           <div class="result-detail" style="margin-top:3px">Quality <b>${result.quality}%</b> · on your tray now</div>
+          ${addonLine}
+          ${requestLine}
         </div>
         <div class="station-actions" style="margin-top:auto">
           <button class="btn primary" data-take>Take it to a guest</button>
@@ -315,6 +390,8 @@ export class CoffeeUI {
         this.phase = 'prep';
         this.result = null;
         this.feedback = '';
+        this.requestOrderId = null;
+        this.pinRequest(true);
         this.app.audio.play('page', 0.5);
         this.render();
       });
@@ -361,6 +438,8 @@ export class CoffeeUI {
       this.phase = 'prep';
       this.result = null;
       this.feedback = '';
+      this.requestOrderId = null;
+      this.pinRequest(true);
       this.render();
     });
   }
@@ -371,7 +450,7 @@ export class CoffeeUI {
   startBrewing() {
     if (!this.canStart()) {
       this.app.audio.play('error', 0.4);
-      this.ui.toast(this.app.coffee.canMake(this.recipeId).reason || 'Not enough ingredients.', 'warn');
+      this.ui.toast(this.app.coffee.canMake(this.recipeId).reason || 'Check the ingredients and any special request.', 'warn');
       return;
     }
     this.phase = 'steps';
@@ -476,7 +555,10 @@ export class CoffeeUI {
   }
 
   finishBrew() {
-    const result = this.app.coffee.finish(this.recipeId, this.selected, this.timings);
+    const order = this.matchingOrder();
+    const result = this.app.coffee.finish(this.recipeId, this.selected, this.timings, {
+      requestedAddons: order?.addons || [],
+    });
     if (!result.ok) {
       this.ui.toast(result.reason || 'That didn\'t work.', 'error');
       this.phase = 'prep';

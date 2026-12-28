@@ -163,9 +163,197 @@ export class Painter {
     return this;
   }
 
+  // -------------------------------------------------------------------
+  // Smooth illustrated primitives (anti-aliased paths, gradients, soft
+  // shadows). Coordinates are in art units and respect the painter scale.
+  // -------------------------------------------------------------------
+  rr(x, y, w, h, rad, fill = null, stroke = null, lw = 1) {
+    const ctx = this.ctx;
+    const r = Math.min(rad, Math.abs(w) / 2, Math.abs(h) / 2);
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); }
+    ctx.restore();
+    return this;
+  }
+
+  ell(cx, cy, rx, ry, fill = null, stroke = null, lw = 1) {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(cx, cy, Math.max(0.01, rx), Math.max(0.01, ry), 0, 0, Math.PI * 2);
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); }
+    ctx.restore();
+    return this;
+  }
+
+  gradRect(x, y, w, h, stops, horizontal = false) {
+    const ctx = this.ctx;
+    const g = horizontal ? ctx.createLinearGradient(x, y, x + w, y) : ctx.createLinearGradient(x, y, x, y + h);
+    for (const [t, col] of stops) g.addColorStop(t, col);
+    ctx.save();
+    ctx.fillStyle = g;
+    ctx.fillRect(x, y, w, h);
+    ctx.restore();
+    return this;
+  }
+
+  gradRR(x, y, w, h, rad, stops, horizontal = false, stroke = null, lw = 1) {
+    const ctx = this.ctx;
+    const r = Math.min(rad, w / 2, h / 2);
+    const g = horizontal ? ctx.createLinearGradient(x, y, x + w, y) : ctx.createLinearGradient(x, y, x, y + h);
+    for (const [t, col] of stops) g.addColorStop(t, col);
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+    ctx.fillStyle = g;
+    ctx.fill();
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); }
+    ctx.restore();
+    return this;
+  }
+
+  radial(cx, cy, rx, ry, stops) {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(1, ry / Math.max(0.01, rx));
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, rx);
+    for (const [t, col] of stops) g.addColorStop(t, col);
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(0, 0, rx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+    return this;
+  }
+
+  glow(cx, cy, r, col = '#ffdf9e', alpha = 0.5) {
+    return this.radial(cx, cy, r, r, [
+      [0, hexA(col, alpha)],
+      [0.4, hexA(col, alpha * 0.45)],
+      [1, hexA(col, 0)],
+    ]);
+  }
+
+  shadow(cx, cy, rx, ry, alpha = 0.24, col = '#24170f') {
+    return this.radial(cx, cy, rx, ry, [
+      [0, hexA(col, alpha)],
+      [0.55, hexA(col, alpha * 0.6)],
+      [1, hexA(col, 0)],
+    ]);
+  }
+
+  sline(x0, y0, x1, y1, col, lw = 1, cap = 'round') {
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(x0, y0);
+    ctx.lineTo(x1, y1);
+    ctx.strokeStyle = col;
+    ctx.lineWidth = lw;
+    ctx.lineCap = cap;
+    ctx.stroke();
+    ctx.restore();
+    return this;
+  }
+
+  curve(points, col, lw = 1, closed = false) {
+    const ctx = this.ctx;
+    if (!points || points.length < 2) return this;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(points[0][0], points[0][1]);
+    for (let i = 1; i < points.length - 1; i++) {
+      const mx = (points[i][0] + points[i + 1][0]) / 2;
+      const my = (points[i][1] + points[i + 1][1]) / 2;
+      ctx.quadraticCurveTo(points[i][0], points[i][1], mx, my);
+    }
+    const last = points[points.length - 1];
+    ctx.lineTo(last[0], last[1]);
+    if (closed) ctx.closePath();
+    ctx.strokeStyle = col;
+    ctx.lineWidth = lw;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.restore();
+    return this;
+  }
+
+  fillPath(points, fill, stroke = null, lw = 1) {
+    const ctx = this.ctx;
+    if (!points || points.length < 2) return this;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(points[0][0], points[0][1]);
+    for (let i = 1; i < points.length; i++) ctx.lineTo(points[i][0], points[i][1]);
+    ctx.closePath();
+    if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+    if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke(); }
+    ctx.restore();
+    return this;
+  }
+
+  smoothPath(points, col, lw = 1, closed = false) {
+    const ctx = this.ctx;
+    if (!points || points.length < 2) return this;
+    ctx.save();
+    ctx.beginPath();
+    const n = points.length;
+    if (closed) {
+      const p0 = points[n - 1];
+      const p1 = points[0];
+      ctx.moveTo((p0[0] + p1[0]) / 2, (p0[1] + p1[1]) / 2);
+      for (let i = 0; i < n; i++) {
+        const a = points[i];
+        const b = points[(i + 1) % n];
+        ctx.quadraticCurveTo(a[0], a[1], (a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
+      }
+      ctx.closePath();
+    } else {
+      ctx.moveTo(points[0][0], points[0][1]);
+      for (let i = 1; i < n - 1; i++) {
+        const mx = (points[i][0] + points[i + 1][0]) / 2;
+        const my = (points[i][1] + points[i + 1][1]) / 2;
+        ctx.quadraticCurveTo(points[i][0], points[i][1], mx, my);
+      }
+      ctx.lineTo(points[n - 1][0], points[n - 1][1]);
+    }
+    ctx.strokeStyle = col;
+    ctx.lineWidth = lw;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+    ctx.restore();
+    return this;
+  }
+
   toCanvas() {
     return this.c;
   }
+}
+
+export function hexA(hex, alpha) {
+  if (!hex) return `rgba(0,0,0,${alpha})`;
+  if (hex.startsWith('rgb')) return hex;
+  const h = hex.replace('#', '');
+  const v = h.length === 3 ? h.split('').map((c) => c + c).join('') : h;
+  const n = parseInt(v, 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`;
 }
 
 export function mix(a, b, t) {
@@ -184,7 +372,7 @@ export function hexToRgb(hex) {
 }
 
 export function rgbToHex(r, g, b) {
-  return '#' + [r, g, b].map((v) => clamp(v, 0, 255).toString(16).padStart(2, '0')).join('');
+  return '#' + [r, g, b].map((v) => Math.round(clamp(v, 0, 255)).toString(16).padStart(2, '0')).join('');
 }
 
 export function shade(hex, amount) {

@@ -4,6 +4,7 @@ import {
 } from './systems/SaveManager.js';
 import { AudioManager } from './systems/AudioManager.js';
 import { EconomyManager } from './systems/EconomyManager.js';
+import { DessertManager } from './systems/DessertManager.js';
 import { CoffeeMaker } from './systems/CoffeeMaker.js';
 import { StoryManager } from './systems/StoryManager.js';
 import { beginNextDay, OPEN_TIME } from './systems/DayCycle.js';
@@ -17,6 +18,7 @@ export const app = {
   ui: null,
   icons: null,
   economy: null,
+  desserts: null,
   coffee: null,
   story: null,
   furnitureManager: null,
@@ -30,6 +32,7 @@ export const app = {
     const root = document.getElementById('ui-root');
     this.ui = new UI(this, root);
     this.economy = new EconomyManager(this);
+    this.desserts = new DessertManager(this);
     this.coffee = new CoffeeMaker(this);
     this.story = new StoryManager(this);
     this.runStarted = false;

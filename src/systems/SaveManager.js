@@ -1,4 +1,7 @@
-import { STARTING_RECIPES, RECIPES, RECIPE_ORDER } from '../data/recipes.js';
+import {
+  STARTING_RECIPES, RECIPES, RECIPE_ORDER, INGREDIENT_ORDER, STARTING_INVENTORY,
+  DESSERT_ORDER, DESSERTS, STARTING_DESSERT_STOCK, ADDON_ORDER,
+} from '../data/recipes.js';
 import { STARTING_FURNITURE, FURNITURE } from '../data/furniture.js';
 import { RECURRING_ORDER } from '../data/customers.js';
 
@@ -16,6 +19,9 @@ export function freshDaily() {
     incorrect: 0,
     lost: 0,
     drinks: 0,
+    dessertsSold: 0,
+    specialsOffered: 0,
+    specialsFulfilled: 0,
     reputationStart: 50,
     purchases: [],
     storyBeats: [],
@@ -37,7 +43,8 @@ export function makeDefaultState() {
     time: 7 * 60,
     money: 65,
     reputation: 50,
-    inventory: { beans: 24, milk: 18, sugar: 10, chocolate: 10, ice: 12, syrup: 8 },
+    inventory: { ...STARTING_INVENTORY },
+    desserts: { ...STARTING_DESSERT_STOCK },
     unlockedRecipes: [...STARTING_RECIPES],
     upgrades: {},
     furniture: STARTING_FURNITURE.map((f) => ({ ...f })),
@@ -52,6 +59,8 @@ export function makeDefaultState() {
       customersServed: 0,
       perfectDrinks: 0,
       drinksMade: 0,
+      dessertsSold: 0,
+      specialsFulfilled: 0,
       lifetimeEarnings: 0,
       regularsMet: 0,
     },
@@ -67,6 +76,17 @@ function num(v, fallback, min = -Infinity, max = Infinity) {
 
 function bool(v, fallback) {
   return typeof v === 'boolean' ? v : fallback;
+}
+
+// Special-request extras carried on a finished drink. Kept as a small,
+// deduplicated list of known addon ids so old or broken saves stay sane.
+export function validateAddons(list) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const id of list) {
+    if (ADDON_ORDER.includes(id) && !out.includes(id) && out.length < 4) out.push(id);
+  }
+  return out;
 }
 
 // Merge a loaded save with defaults, validating as we go so a corrupted or
@@ -87,9 +107,16 @@ export function validateState(raw) {
 
   s.inventory = { ...def.inventory };
   if (raw.inventory && typeof raw.inventory === 'object') {
-    for (const k of Object.keys(def.inventory)) {
+    for (const k of INGREDIENT_ORDER) {
       const v = Number(raw.inventory[k]);
       s.inventory[k] = Number.isFinite(v) ? Math.floor(Math.max(0, Math.min(999, v))) : def.inventory[k];
+    }
+  }
+  s.desserts = { ...def.desserts };
+  if (raw.desserts && typeof raw.desserts === 'object') {
+    for (const k of DESSERT_ORDER) {
+      const v = Number(raw.desserts[k]);
+      s.desserts[k] = Number.isFinite(v) ? Math.floor(Math.max(0, Math.min(999, v))) : def.desserts[k];
     }
   }
 
@@ -129,6 +156,8 @@ export function validateState(raw) {
         uid: typeof d.uid === 'string' ? d.uid : `drink_${Math.random().toString(36).slice(2)}`,
         recipeId: d.recipeId,
         quality: num(d.quality, 60, 0, 100),
+        madeDay: num(d.madeDay, 1, 1, 9999),
+        addons: validateAddons(d.addons),
       });
     }
   }
@@ -173,7 +202,7 @@ export function validateState(raw) {
 
   s.daily = { ...def.daily };
   if (raw.daily && typeof raw.daily === 'object') {
-    for (const k of ['revenue', 'tips', 'expenses', 'served', 'correct', 'incorrect', 'lost', 'drinks', 'reputationStart']) {
+    for (const k of ['revenue', 'tips', 'expenses', 'served', 'correct', 'incorrect', 'lost', 'drinks', 'dessertsSold', 'specialsOffered', 'specialsFulfilled', 'reputationStart']) {
       s.daily[k] = num(raw.daily[k], def.daily[k], 0, 999999);
     }
     s.daily.purchases = Array.isArray(raw.daily.purchases) ? raw.daily.purchases.slice(0, 100) : [];

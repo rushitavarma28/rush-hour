@@ -45,6 +45,9 @@ export class ReportUI {
         lines.push(`<div class="report-line unlock"><span class="line-dot"></span><b>New recipe learned:</b> ${esc(recipe)}</div>`);
       }
     }
+    if (data.newDesserts?.length) {
+      lines.push(`<div class="report-line unlock"><span class="line-dot"></span><b>Tomorrow in the pastry case:</b> ${esc(data.newDesserts.join(', '))}</div>`);
+    }
     if (data.rent) {
       lines.push(`<div class="report-line"><span class="line-dot"></span>Rent & utilities: <b>-${money(data.rent)}</b></div>`);
     }
@@ -75,6 +78,8 @@ export class ReportUI {
             <div class="report-stat"><span>Net</span><b class="${net >= 0 ? 'good' : 'bad'}">${money(net)}</b></div>
             <div class="report-stat"><span>Served</span><b>${data.served}</b></div>
             <div class="report-stat"><span>Correct orders</span><b>${data.correct}</b></div>
+            <div class="report-stat"><span>Pastries served</span><b>${data.dessertsSold || 0}</b></div>
+            <div class="report-stat"><span>Special requests</span><b class="${(data.specialsOffered || 0) > (data.specialsFulfilled || 0) ? 'bad' : ''}">${data.specialsFulfilled || 0}/${data.specialsOffered || 0}</b></div>
             <div class="report-stat"><span>Lost guests</span><b class="${(data.lost || 0) > 0 ? 'bad' : ''}">${data.lost}</b></div>
             <div class="report-stat"><span>Reputation</span><b class="${data.repDelta >= 0 ? 'good' : 'bad'}">${data.repDelta >= 0 ? '+' : ''}${data.repDelta}</b></div>
           </div>

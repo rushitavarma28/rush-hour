@@ -126,10 +126,13 @@ export function furnitureById(id) {
 export const FIXED_OBSTACLES = [
   // counter
   { x: 96, y: 224, w: 576, h: 56, label: 'counter' },
-  // espresso machine / grinder / register / fridge / pantry shelf
+  // prep station / espresso machine / grinder / syrup rack / register / pastry case
+  { x: 100, y: 196, w: 74, h: 48, label: 'prep station' },
   { x: 184, y: 196, w: 88, h: 48, label: 'espresso machine' },
   { x: 288, y: 196, w: 36, h: 48, label: 'grinder' },
+  { x: 376, y: 194, w: 76, h: 50, label: 'syrup rack' },
   { x: 504, y: 196, w: 50, h: 48, label: 'register' },
+  { x: 556, y: 182, w: 128, h: 62, label: 'pastry case' },
   { x: 728, y: 112, w: 64, h: 96, label: 'fridge' },
   { x: 816, y: 104, w: 112, h: 64, label: 'pantry' },
   // fixed architectural plants and reading nook

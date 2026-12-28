@@ -339,6 +339,141 @@ export const STORY_BEATS = {
       reward: { money: 0, rep: 4, furniture: 'lamp_floor', lines: ['The lamp clicks on. The café gets a little softer. June smiles like she planned the whole thing.'] },
     },
   ],
+  priya: [
+    {
+      id: 'priya_1', title: 'Sound Check', minDay: 3,
+      lines: [
+        'Do you mind if I leave this little recorder on the counter? Just for the room tone.',
+        'The hiss of the steam wand, the cups, somebody laughing by the window. That\'s the whole city in one minute.',
+        'I\'ve been trying to explain this place to my listeners. I keep saying "warm" and then deleting it.',
+      ],
+      choices: [
+        { text: 'Record whatever you like. Just tell them we open at seven.', rel: 3, flag: 'priya_radio' },
+        { text: 'Only if I get a copy of the tape.', rel: 2, flag: 'priya_tape' },
+      ],
+    },
+    {
+      id: 'priya_2', title: 'The Late Segment', minDay: 5,
+      lines: [
+        'The piece aired last night. The bit about the evening crowd — people kept calling in to say it sounded like their own kitchen.',
+        'A woman said she could smell the cinnamon through her radio. I don\'t know how that works. I\'m choosing to believe her.',
+        'I brought you a copy. And a request: keep the lights on a little longer for the night people.',
+      ],
+      choices: [
+        { text: 'The door stays open until the last cup.', rel: 3 },
+        { text: 'Only if you come back and read us the letters.', rel: 2 },
+      ],
+      reward: { money: 12, rep: 2, lines: ['She slides a folded postcard across the counter with a little microphone doodle. "For the wall."'] },
+    },
+  ],
+  silas: [
+    {
+      id: 'silas_1', title: 'Count Me In', minDay: 4,
+      lines: [
+        'Sixty years I kept time for other people. Now I mostly keep time for the toaster.',
+        'You know what makes a room swing? Not the music. It\'s the pauses. A café needs room to breathe between the cups.',
+        'You\'re doing all right. Let it settle. Don\'t rush the tempo.',
+      ],
+      choices: [
+        { text: 'I\'ll put on something slow for the morning.', rel: 3, flag: 'silas_slow' },
+        { text: 'You\'ll have to teach me the difference.', rel: 2, flag: 'silas_lesson' },
+      ],
+    },
+    {
+      id: 'silas_2', title: 'The Old Kit', minDay: 6,
+      lines: [
+        'Brought you something. Had it in the closet since the Blue Room closed.',
+        'A little brass bell from the drum kit. Looks like it belongs on a café counter, don\'t you think?',
+        'Every good room needs a bell. Ring it when something\'s ready.',
+      ],
+      choices: [
+        { text: 'It will live right by the register.', rel: 3 },
+        { text: 'I\'ll ring it for the first cup of the morning.', rel: 2 },
+      ],
+      reward: { furniture: 'side_table', rep: 2, lines: ['He polishes the bell on his sleeve and sets it down very gently, like a cymbal at the end of a set.'] },
+    },
+  ],
+  lena: [
+    {
+      id: 'lena_1', title: 'Ninety Seconds', minDay: 3,
+      lines: [
+        'Okay, I have exactly one minute and a half. I\'m using forty seconds of it to tell you this.',
+        'This is the only place on my route where the traffic stops feeling like a race.',
+        'I ride faster when I know I\'m coming here. Don\'t tell my dispatch. Or do. Maybe it\'s good for business.',
+      ],
+      choices: [
+        { text: 'I\'ll have your iced coffee ready before you lock up the bike.', rel: 3, flag: 'lena_regular' },
+        { text: 'Ninety seconds counts as a proper visit.', rel: 2, flag: 'lena_visit' },
+      ],
+    },
+    {
+      id: 'lena_2', title: 'The Long Way Around', minDay: 5,
+      lines: [
+        'I took the long way today. Hill and everything. No parcels, just the ride.',
+        'Ended up here anyway. Funny how that works.',
+        'You should put a sign out for the cyclists. "Cold drinks, fast hands." I\'d wave at it every morning.',
+      ],
+      choices: [
+        { text: 'I\'ll get the chalkboard out.', rel: 3 },
+        { text: 'You\'re the sign, Lena. Just keep riding past.', rel: 2 },
+      ],
+      reward: { money: 8, rep: 2, lines: ['She leaves a folded delivery slip with a tip tucked inside and a note: "For the fastest iced coffee on the block."'] },
+    },
+  ],
+  ezra: [
+    {
+      id: 'ezra_1', title: 'Parking Slip Poems', minDay: 4,
+      lines: [
+        'I wrote something on my break. It\'s not very good. It\'s about steam.',
+        '"Steam is just water / remembering it once / wanted to fly."',
+        'I don\'t know if that\'s a poem. But it\'s true, and it kept me awake until six.',
+      ],
+      choices: [
+        { text: 'That\'s a poem. I\'d frame it.', rel: 3, flag: 'ezra_poem' },
+        { text: 'Read me another one sometime?', rel: 2, flag: 'ezra_more' },
+      ],
+    },
+    {
+      id: 'ezra_2', title: 'The Quiet Shift', minDay: 6,
+      lines: [
+        'The building was quiet all night. Just me, the lobby clock, and a moth with big plans.',
+        'I kept thinking about this room. How it\'s darkest before seven and then you open the door and the light gets in.',
+        'Thank you for being open in the morning. Some of us are only just getting home.',
+      ],
+      choices: [
+        { text: 'There\'s always a warm cup waiting for you.', rel: 3 },
+        { text: 'The night shift deserves its own corner.', rel: 2 },
+      ],
+      reward: { rep: 3, lines: ['He finishes his drink slowly, watching the morning arrive through the window.'] },
+    },
+  ],
+  winnie: [
+    {
+      id: 'winnie_1', title: 'Trade Secrets', minDay: 5,
+      lines: [
+        'Okay, I have to ask. How do you get the pastry case to smell like that? Ours just smells like butter and mild panic.',
+        'Chef says the secret is patience. But Chef also says the secret is salt, so I\'m taking notes from everywhere.',
+        'I brought you a muffin. It\'s a little lopsided. It\'s called character.',
+      ],
+      choices: [
+        { text: 'Let\'s swap recipes. I\'ll trade you a syrup for a muffin.', rel: 3, flag: 'winnie_trade' },
+        { text: 'Lopsided is how you know it\'s handmade.', rel: 2, flag: 'winnie_muffin' },
+      ],
+    },
+    {
+      id: 'winnie_2', title: 'The Morning Batch', minDay: 7,
+      lines: [
+        'Chef let me do the whole morning bake today! Croissants, cinnamon rolls, everything.',
+        'I thought about your case the whole time. Which ones would sell first? Which ones would look best under the glass?',
+        'I think I want my own counter someday. A little one. With a bell and maybe a cat.',
+      ],
+      choices: [
+        { text: 'You\'ll have the best counter in town.', rel: 3 },
+        { text: 'There\'s always room for one more baker in the rush.', rel: 2 },
+      ],
+      reward: { money: 0, rep: 3, lines: ['She leaves a paper bag of still-warm croissants on the counter before hurrying back to the bakery.'] },
+    },
+  ],
 };
 
 export function beatsFor(customerId) {

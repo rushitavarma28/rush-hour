@@ -1,4 +1,15 @@
 import { Painter, C, shade, addTexture, mulberry32 } from './pixel.js';
+import {
+  makeEspressoMachine as makeEspressoArt,
+  makeGrinder as makeGrinderArt,
+  makeRegister as makeRegisterArt,
+  makeFridge as makeFridgeArt,
+  makePantry as makePantryArt,
+  makeDessertCase,
+  makeSyrupRack,
+  makePrepStation,
+  makeCat as makeCatArt,
+} from './equipmentArt.js';
 
 const P2 = (w, h) => new Painter(w, h, 2);
 
@@ -868,12 +879,15 @@ export function addObjectTextures(scene) {
   addTexture(scene, 'furn_painting_easel', makePaintingEasel());
   addTexture(scene, 'furn_shelf_books', makeShelfBooks());
   addTexture(scene, 'furn_side_table', makeSideTable());
-  addTexture(scene, 'eq_espresso', makeEspressoMachine());
-  addTexture(scene, 'eq_grinder', makeGrinder());
-  addTexture(scene, 'eq_register', makeRegister());
-  addTexture(scene, 'eq_fridge', makeFridge());
-  addTexture(scene, 'eq_pantry', makePantry());
-  addTexture(scene, 'cat_sleep', makeCat());
+  addTexture(scene, 'eq_espresso', makeEspressoArt());
+  addTexture(scene, 'eq_grinder', makeGrinderArt());
+  addTexture(scene, 'eq_register', makeRegisterArt());
+  addTexture(scene, 'eq_fridge', makeFridgeArt());
+  addTexture(scene, 'eq_pantry', makePantryArt());
+  addTexture(scene, 'eq_dessert_case', makeDessertCase());
+  addTexture(scene, 'eq_syrup_rack', makeSyrupRack());
+  addTexture(scene, 'eq_prep_station', makePrepStation());
+  addTexture(scene, 'cat_sleep', makeCatArt());
   addTexture(scene, 'fx_shadow', makeShadow());
   addTexture(scene, 'fx_glow', makeGlow());
   addTexture(scene, 'fx_steam', makeSteamPuff());

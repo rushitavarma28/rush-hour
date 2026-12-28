@@ -13,9 +13,9 @@ const game = new Phaser.Game({
   width: 960,
   height: 540,
   backgroundColor: '#2b211b',
-  pixelArt: true,
-  antialias: false,
-  roundPixels: true,
+  pixelArt: false,
+  antialias: true,
+  roundPixels: false,
   disableContextMenu: true,
   scale: {
     mode: Phaser.Scale.NONE,

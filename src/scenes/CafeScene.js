@@ -8,18 +8,25 @@ import { InteractionSystem } from '../systems/InteractionSystem.js';
 import { CustomerManager } from '../systems/CustomerManager.js';
 import { DayCycle, finalizeDay, formatClock, phaseFor } from '../systems/DayCycle.js';
 import { BARK_LINES } from '../data/dialogue.js';
+import { planForDay } from '../data/difficulty.js';
 
 const WORLD = { x: 16, y: 96, w: 928, h: 416 };
 const SPAWN = { x: 480, y: 384 };
 
 const EQUIPMENT = [
-  // key, x, y, depth, label
+  // key, x, y  (coordinates are the top-left of the painted unit; the
+  // textures are 2× resolution and displayed at 0.5)
+  { key: 'eq_prep_station', x: 100, y: 196 },
   { key: 'eq_espresso', x: 184, y: 196 },
   { key: 'eq_grinder', x: 288, y: 196 },
+  { key: 'eq_syrup_rack', x: 376, y: 194 },
   { key: 'eq_register', x: 504, y: 196 },
+  { key: 'eq_dessert_case', x: 556, y: 182 },
   { key: 'eq_fridge', x: 728, y: 112 },
   { key: 'eq_pantry', x: 816, y: 104 },
 ];
+
+const WORLD_BUBBLE_FONT = "'Avenir Next', 'Segoe UI', system-ui, -apple-system, sans-serif";
 
 export class CafeScene extends Phaser.Scene {
   constructor() {
@@ -92,6 +99,11 @@ export class CafeScene extends Phaser.Scene {
       app.ui.toast(hint, 'info', 2800);
       if (state.day === 1) this.tutorialStep('intro');
     });
+    const plan = planForDay(state.day);
+    this.time.delayedCall(4200, () => {
+      if (!this.sys.isActive() || this.ending) return;
+      app.ui.toast(`Today's shape: ${plan.title.toLowerCase()}. ${plan.blurb}`, 'info', 4200);
+    });
 
     app.audio.unlock();
     app.audio.applySettings(state.settings);
@@ -108,17 +120,32 @@ export class CafeScene extends Phaser.Scene {
   // ------------------------------------------------------------------
   buildInteractions() {
     const ui = this.app.ui;
+    const openCoffeeForWaiting = () => {
+      const orders = this.customerManager.getActiveOrders();
+      const waiting = orders.find((o) => !o.drinkServed && !this.app.coffee.findDrinkFor(o.drinkId, o.addons || []));
+      ui.openCoffee(waiting?.drinkId || null);
+    };
     const items = [
+      {
+        id: 'prep_station', kind: 'object',
+        x: 137, y: 226, range: 88, clickRadius: 44,
+        label: 'Check the prep counter',
+        stand: { x: 137, y: 298 },
+        action: () => ui.openInventory(),
+      },
       {
         id: 'espresso', kind: 'object',
         x: 228, y: 232, range: 78, clickRadius: 46,
         label: 'Use the espresso machine',
         stand: { x: 228, y: 300 },
-        action: () => {
-          const orders = this.customerManager.getActiveOrders();
-          const waiting = orders.find((o) => !this.app.coffee.findDrinkFor(o.drinkId));
-          ui.openCoffee(waiting?.drinkId || null);
-        },
+        action: openCoffeeForWaiting,
+      },
+      {
+        id: 'syrup_rack', kind: 'object',
+        x: 414, y: 224, range: 84, clickRadius: 42,
+        label: 'Use the syrup & topping bar',
+        stand: { x: 414, y: 300 },
+        action: openCoffeeForWaiting,
       },
       {
         id: 'grinder', kind: 'object',
@@ -139,6 +166,16 @@ export class CafeScene extends Phaser.Scene {
         label: 'Open the register',
         stand: { x: 529, y: 300 },
         action: () => ui.openShop('restock'),
+      },
+      {
+        id: 'dessert_case', kind: 'object',
+        x: 620, y: 222, range: 86, clickRadius: 66,
+        label: 'Visit the pastry case',
+        stand: { x: 620, y: 302 },
+        action: () => {
+          this.tutorialStep('caseHint');
+          ui.openDessert();
+        },
       },
       {
         id: 'fridge', kind: 'object',
@@ -170,9 +207,9 @@ export class CafeScene extends Phaser.Scene {
       },
       {
         id: 'cat', kind: 'object',
-        x: 656, y: 218, range: 92, clickRadius: 38,
+        x: 852, y: 234, range: 86, clickRadius: 38,
         label: 'Pet the café cat',
-        stand: { x: 656, y: 300 },
+        stand: { x: 852, y: 302 },
         action: () => this.petCat(),
       },
     ];
@@ -268,10 +305,11 @@ export class CafeScene extends Phaser.Scene {
   }
 
   setupCat() {
-    this.cat = this.add.image(654, 216, 'cat_sleep')
+    // Curled up on the sideboard between the jam jars and the kettle.
+    this.cat = this.add.image(852, 242, 'cat_sleep')
       .setOrigin(0.5, 1)
       .setScale(0.5)
-      .setDepth(240);
+      .setDepth(244);
     this.tweens.add({
       targets: this.cat,
       scaleY: { from: 0.5, to: 0.53 },
@@ -319,6 +357,7 @@ export class CafeScene extends Phaser.Scene {
       madeCoffee: 'One cup on the tray. Carry it to the guest who ordered it and press E to serve.',
       servedOne: 'That is the whole rhythm of the place. Coffee, conversation, repeat.',
       openedShop: 'Restocking before the afternoon rush is a kindness to your future self.',
+      caseHint: 'The pastry case! Hand over desserts from here, or click a pastry to restock it before it runs out.',
     }[step];
     if (copy) this.time.delayedCall(2600, () => this.app.ui.toast(copy, 'info', 4200));
   }
@@ -343,30 +382,39 @@ export class CafeScene extends Phaser.Scene {
 
   showWorldBubble(x, y, text, duration = 3200) {
     const label = this.add.text(0, 0, text, {
-      fontFamily: 'Pixelify',
-      fontSize: '11px',
+      fontFamily: WORLD_BUBBLE_FONT,
+      fontSize: '13px',
+      fontStyle: '600',
       color: '#2b211b',
       align: 'center',
-      wordWrap: { width: 174 },
+      wordWrap: { width: 212, useAdvancedWrap: true },
       lineSpacing: 2,
       resolution: 2,
-    }).setOrigin(0.5, 1);
-    const pad = 8;
-    const w = Math.max(40, label.width + pad * 2);
-    const h = label.height + pad * 2;
-    label.setPosition(0, -h + pad);
+    }).setOrigin(0.5, 0);
+    const padX = 12;
+    const padTop = 9;
+    const padBottom = 9;
+    const w = Math.round(Math.max(54, Math.min(238, label.width + padX * 2)));
+    const h = Math.round(label.height + padTop + padBottom + 2);
+    label.setPosition(0, -h + padTop + 1);
+
     const bg = this.add.graphics();
-    bg.fillStyle(0xf6e7c9, 0.98);
-    bg.lineStyle(2, 0x2b211b, 1);
-    bg.fillRoundedRect(-w / 2, -h, w, h, 4);
-    bg.strokeRoundedRect(-w / 2, -h, w, h, 4);
-    bg.fillStyle(0xf6e7c9, 1);
-    bg.fillTriangle(-5, 0, 5, 0, 0, 8);
-    bg.lineStyle(2, 0x2b211b, 1);
-    bg.lineBetween(-5, 0, 0, 7);
-    bg.lineBetween(5, 0, 0, 7);
-    bg.fillStyle(0xd69a62, 0.8);
-    bg.fillRect(-w / 2 + 2, -h + 2, w - 4, 2);
+    // soft drop shadow
+    bg.fillStyle(0x1a120d, 0.22);
+    bg.fillRoundedRect(-w / 2 + 2, -h + 3, w, h, 11);
+    bg.fillTriangle(-5 + 2, 1 + 3, 5 + 2, 1 + 3, 2, 9);
+    // card + accent
+    bg.fillStyle(0xfff7e8, 0.985);
+    bg.fillRoundedRect(-w / 2, -h, w, h, 11);
+    bg.fillStyle(0xd69a62, 0.9);
+    bg.fillRoundedRect(-w / 2, -h, w, 4, { tl: 11, tr: 11, bl: 0, br: 0 });
+    // tail
+    bg.fillStyle(0xfff7e8, 0.985);
+    bg.fillTriangle(-6, -1, 6, -1, 0, 8);
+    bg.lineStyle(1.6, 0x2b211b, 0.92);
+    bg.strokeRoundedRect(-w / 2, -h, w, h, 11);
+    bg.lineBetween(-6, -1.4, 0, 8);
+    bg.lineBetween(6, -1.4, 0, 8);
 
     const container = this.add.container(x, y).setDepth(9000).setAlpha(0);
     container.add([bg, label]);
@@ -447,6 +495,8 @@ export class CafeScene extends Phaser.Scene {
     const lines = [
       `Served ${s.daily.served} guests and made ${s.daily.drinks} drinks.`,
       `${s.daily.correct} cups landed right; ${s.daily.incorrect} did not.`,
+      `${s.daily.dessertsSold || 0} pastries handed over from the case.`,
+      `${s.daily.specialsFulfilled || 0} of ${s.daily.specialsOffered || 0} special requests fulfilled.`,
       `${s.daily.lost} guests left before their order arrived.`,
       `Revenue ${s.daily.revenue.toFixed(2)} with ${s.daily.tips.toFixed(2)} in tips.`,
     ];

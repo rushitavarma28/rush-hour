@@ -1,5 +1,5 @@
 import { bus } from '../game/EventBus.js';
-import { INGREDIENTS, INGREDIENT_ORDER, RECIPES, RECIPE_ORDER, STARTING_RECIPES } from '../data/recipes.js';
+import { INGREDIENTS, INGREDIENT_ORDER, RECIPES, RECIPE_ORDER, STARTING_RECIPES, DESSERTS, DESSERT_ORDER, ADDONS } from '../data/recipes.js';
 import { FURNITURE, FURNITURE_ORDER } from '../data/furniture.js';
 import { UPGRADES } from '../data/upgrades.js';
 import { hasSave, loadSave, saveSettings, ensureRecipeUnlocks } from '../systems/SaveManager.js';
@@ -8,6 +8,7 @@ import { CoffeeUI } from './CoffeeUI.js';
 import { DialogueUI } from './DialogueUI.js';
 import { ShopUI } from './ShopUI.js';
 import { ReportUI } from './ReportUI.js';
+import { DessertUI } from './DessertUI.js';
 import { esc, money, icon, el, qualityClass } from './helpers.js';
 
 export class UI {
@@ -44,6 +45,7 @@ export class UI {
     this.dialogueUI = new DialogueUI(this);
     this.shopUI = new ShopUI(this);
     this.reportUI = new ReportUI(this);
+    this.dessertUI = new DessertUI(this);
 
     this.root.addEventListener('pointerdown', (event) => {
       const target = event.target.closest('button');
@@ -88,7 +90,7 @@ export class UI {
 
   syncPause() {
     if (!this.scene) return;
-    const blocked = this.modals.length > 0 || this.dialogueOpen || this.reportOpen || !!this.placement || this.coffeeUI.open;
+    const blocked = this.modals.length > 0 || this.dialogueOpen || this.reportOpen || !!this.placement || this.coffeeUI.open || this.dessertUI.open;
     this.scene.setUiOpen?.(blocked);
   }
 
@@ -117,10 +119,12 @@ export class UI {
       ['recipes', 'ui', 'cup', 'Recipes'],
       ['shop', 'ui', 'market', 'Shop'],
       ['arrange', 'ui', 'arrange', 'Arrange'],
+      ['dessert', 'ui', 'dessert', 'Pastry'],
       ['pause', 'logo', null, 'Menu'],
     ].map(([id, group, iconId, label]) => `
       <button class="action-btn" data-action="${id}" title="${label}">
         ${iconId ? icon(this.app, group, iconId, 'icon') : `<img class="icon" src="${this.app.icons?.logo || ''}" alt="" />`}
+        ${id === 'dessert' ? '<span class="badge" data-badge="dessert" style="display:none"></span>' : ''}
         <span>${label}</span>
       </button>`).join('');
 
@@ -171,6 +175,7 @@ export class UI {
         else if (action === 'recipes') this.openRecipes();
         else if (action === 'shop') this.openShop('restock');
         else if (action === 'arrange') this.openArrange();
+        else if (action === 'dessert') this.openDessert();
         else if (action === 'pause') this.openPause();
       });
     });
@@ -194,6 +199,16 @@ export class UI {
       chip.classList.toggle('low', qty <= 3);
       chip.querySelector('.qty').innerHTML = `${qty}${qty <= 3 ? '<small>!</small>' : ''}`;
     }
+    // Pastry button glows when someone is waiting on a dessert.
+    const pendingDesserts = (this.scene?.customerManager?.getActiveOrders?.() || [])
+      .filter((o) => o.dessertId && !o.dessertServed).length;
+    const dessertBtn = this.hudLayer.querySelector('[data-action="dessert"]');
+    const dessertBadge = this.hudLayer.querySelector('[data-badge="dessert"]');
+    if (dessertBadge) {
+      dessertBadge.textContent = pendingDesserts > 9 ? '9+' : String(pendingDesserts);
+      dessertBadge.style.display = pendingDesserts > 0 ? 'block' : 'none';
+    }
+    dessertBtn?.classList.toggle('highlight', pendingDesserts > 0);
     this.refreshTray();
     this.updateClock();
     this.updateOrders(true);
@@ -210,8 +225,10 @@ export class UI {
     }
     trayEl.innerHTML = `<span class="tray-label">Tray</span>${tray.map((drink) => {
       const recipe = RECIPES[drink.recipeId];
-      return `<div class="tray-drink" data-uid="${esc(drink.uid)}" title="${esc(recipe.name)} · ${drink.quality}% quality">
+      const addonLabels = (drink.addons || []).map((a) => ADDONS[a]?.label || a);
+      return `<div class="tray-drink" data-uid="${esc(drink.uid)}" title="${esc(recipe.name)}${addonLabels.length ? ` + ${esc(addonLabels.join(' + '))}` : ''} · ${drink.quality}% quality">
         ${icon(this.app, 'drinks', drink.recipeId)}
+        ${addonLabels.length ? '<span class="tray-plus" title="Special request added">+</span>' : ''}
         <span class="quality ${qualityClass(drink.quality)}"></span>
       </div>`;
     }).join('')}`;
@@ -219,7 +236,8 @@ export class UI {
       node.addEventListener('click', () => {
         const drink = (this.app.state.tray || []).find((d) => d.uid === node.dataset.uid);
         if (!drink) return;
-        this.toast(`${RECIPES[drink.recipeId].name} · ${drink.quality}% quality — carry it to a waiting guest.`, 'info');
+        const addonLabels = (drink.addons || []).map((a) => ADDONS[a]?.label || a);
+        this.toast(`${RECIPES[drink.recipeId].name}${addonLabels.length ? ` + ${addonLabels.join(' + ')}` : ''} · ${drink.quality}% quality — carry it to a waiting guest.`, 'info');
       });
       node.addEventListener('contextmenu', (event) => {
         event.preventDefault();
@@ -253,22 +271,44 @@ export class UI {
     const ordersEl = this.hudLayer.querySelector('#hud-orders');
     if (!ordersEl) return;
     const orders = this.scene.customerManager?.getActiveOrders?.() || [];
-    const key = orders.map((o) => `${o.customerId}:${o.drinkId}:${Math.round(o.patience * 20)}`).join('|');
+    const key = orders.map((o) => [
+      o.customerId, o.drinkId, o.dessertId || '', (o.addons || []).join('+'),
+      o.drinkServed ? 'd' : '', o.dessertServed ? 'p' : '', Math.round(o.patience * 20),
+    ].join(':')).join('|');
     if (!force && key === this._orderKey) return;
     this._orderKey = key;
     if (!orders.length) {
       ordersEl.innerHTML = '';
       return;
     }
-    ordersEl.innerHTML = orders.slice(0, 3).map((o) => {
+    // Show every waiting guest; in a real rush the tickets squeeze a little
+    // rather than hiding someone's order off the edge of the screen.
+    ordersEl.innerHTML = orders.slice(0, 6).map((o) => {
       const recipe = RECIPES[o.drinkId];
-      const ready = this.app.coffee.findDrinkFor(o.drinkId);
+      const ready = !o.drinkServed && this.app.coffee.findDrinkFor(o.drinkId, o.addons || []);
       const p = Math.round(o.patience * 100);
       const cls = p < 25 ? 'low' : p < 55 ? 'warn' : '';
       const name = o.customerName.split(' ')[0];
-      return `<button class="order-ticket" data-customer="${esc(o.customerId)}" style="--ticket-color:${o.isRegular ? '#8ba382' : '#d69a62'}">
+      const addonText = (o.addons || []).map((a) => ADDONS[a]?.label || a).join(' + ');
+      const dessert = o.dessertId ? DESSERTS[o.dessertId] : null;
+      const dessertStock = dessert ? this.app.desserts?.stock(o.dessertId) || 0 : 0;
+      const allDone = o.drinkServed && (!dessert || o.dessertServed);
+      const extras = [];
+      if (addonText) {
+        extras.push(`<span class="ticket-pill special" title="Special request: ${esc(addonText)}">＋ ${esc(addonText)}</span>`);
+      }
+      if (dessert) {
+        const dCls = o.dessertServed ? 'done' : dessertStock > 0 ? '' : 'wait';
+        extras.push(`<span class="ticket-pill ${dCls}" title="${esc(dessert.name)}${o.dessertServed ? ' served' : dessertStock > 0 ? ' · in the pastry case' : ' · sold out'}">${icon(this.app, 'desserts', o.dessertId)}${esc(dessert.name)}${o.dessertServed ? ' ✓' : dessertStock > 0 ? '' : ' · out'}</span>`);
+      }
+      const drinkCls = o.drinkServed ? 'done' : '';
+      const rows = [
+        `<div class="ticket-drink ${o.drinkServed ? 'done' : ''}">${icon(this.app, 'drinks', o.drinkId)} <span>${o.drinkServed ? '✓ ' : ''}${esc(recipe.name)}</span></div>`,
+        extras.length ? `<div class="ticket-extras">${extras.join('')}</div>` : '',
+      ].join('');
+      return `<button class="order-ticket ${allDone ? 'settling' : ''}" data-customer="${esc(o.customerId)}" style="--ticket-color:${o.isRegular ? '#8ba382' : '#d69a62'}">
         <div class="ticket-top"><span class="ticket-name">${esc(name)}</span></div>
-        <div class="ticket-drink">${icon(this.app, 'drinks', o.drinkId)} ${esc(recipe.name)}</div>
+        ${rows}
         <div class="patience"><i class="${cls}" style="width:${p}%"></i></div>
         ${ready ? '<span class="ticket-ready">READY</span>' : ''}
       </button>`;
@@ -563,12 +603,13 @@ export class UI {
     const body = `
       <div class="arrange-help"><b>WASD</b> move · <b>E</b> interact · <b>Esc</b> pause · click the floor to walk</div>
       <div class="inventory-grid" style="grid-template-columns:1fr 1fr">
-        <div class="inventory-item">${icon(this.app, 'ui', 'cup')}<div class="inv-copy"><div class="inv-name">1. Take an order</div><div class="inv-use">Walk up to a guest with a speech bubble and press E to hear their order.</div></div></div>
-        <div class="inventory-item">${icon(this.app, 'ui', 'tray')}<div class="inv-copy"><div class="inv-name">2. Make the drink</div><div class="inv-use">Use the espresso machine. Pick the recipe, add the right ingredients, then stop each timing needle in the green.</div></div></div>
-        <div class="inventory-item">${icon(this.app, 'ui', 'people')}<div class="inv-copy"><div class="inv-name">3. Serve</div><div class="inv-use">Carry the finished cup to the guest and press E. Faster service means happier tips.</div></div></div>
-        <div class="inventory-item">${icon(this.app, 'ui', 'star')}<div class="inv-copy"><div class="inv-name">4. Keep the room warm</div><div class="inv-use">Restock, upgrade, and rearrange between guests. Reputation brings more people through the door.</div></div></div>
+        <div class="inventory-item">${icon(this.app, 'ui', 'cup')}<div class="inv-copy"><div class="inv-name">1. Take an order</div><div class="inv-use">Walk up to a guest with a speech bubble and press E to hear their order. The bubble shows the drink, any pastry, and special requests.</div></div></div>
+        <div class="inventory-item">${icon(this.app, 'ui', 'tray')}<div class="inv-copy"><div class="inv-name">2. Make the drink</div><div class="inv-use">Use the espresso machine or syrup rack. Pick the recipe, add the right ingredients — plus any requested extras — then stop each timing needle in the green.</div></div></div>
+        <div class="inventory-item">${icon(this.app, 'ui', 'dessert')}<div class="inv-copy"><div class="inv-name">3. Serve drink &amp; pastry</div><div class="inv-use">Carry the cup to the guest and press E. Hand over pastries from the pastry case (or the Pastry button). Drink and pastry can go in either order.</div></div></div>
+        <div class="inventory-item">${icon(this.app, 'ui', 'people')}<div class="inv-copy"><div class="inv-name">4. Keep the case stocked</div><div class="inv-use">Click a pastry in the case to order more from the bakery, or top up low stock. Sold-out pastries leave guests waiting.</div></div></div>
+        <div class="inventory-item">${icon(this.app, 'ui', 'star')}<div class="inv-copy"><div class="inv-name">5. Keep the room warm</div><div class="inv-use">Restock, upgrade, and rearrange between guests. Special requests and quick service earn extra tips and reputation.</div></div></div>
       </div>
-      <p class="pause-note">Guests wait, but they are patient in a cozy café. A full tray, a missing ingredient, or a forgotten order all change the kind of day you have. Closing time is 10 PM. You can also close early at the front door.</p>
+      <p class="pause-note">Guests wait, but they are patient in a cozy café. A full tray, a missing ingredient, or a forgotten order all change the kind of day you have. Each new day brings new recipes, pastries, rush hours, and regulars. Closing time is 10 PM. You can also close early at the front door.</p>
     `;
     this.openWindow({
       title: 'How to Play', sub: 'the barista basics', cls: 'inventory-window', body,
@@ -585,6 +626,7 @@ export class UI {
       <div class="inv-summary">
         <div class="inv-stat"><span>Total stock</span><b>${total}</b></div>
         <div class="inv-stat"><span>Recipes known</span><b>${s.unlockedRecipes.length} / ${RECIPE_ORDER.length}</b></div>
+        <div class="inv-stat"><span>Pastries in case</span><b>${this.app.desserts?.totalStock?.() ?? 0}</b></div>
         <div class="inv-stat"><span>Drinks made</span><b>${s.stats.drinksMade}</b></div>
       </div>
       <div class="inventory-grid">
@@ -600,7 +642,7 @@ export class UI {
           </div>`;
         }).join('')}
       </div>
-      <div class="inv-tip"><span class="bean-icon"></span> Ingredients are used when a drink is finished. Restock before the afternoon rush.</div>
+      <div class="inv-tip"><span class="bean-icon"></span> Ingredients are used when a drink is finished. Restock before the afternoon rush — and keep an eye on the pastry case on the counter.</div>
     `;
     const modal = this.openWindow({
       title: 'The Pantry', sub: 'what\'s on the shelves', cls: 'inventory-window', body,
@@ -835,6 +877,10 @@ export class UI {
 
   openCoffee(recipeId = null) {
     this.coffeeUI.openStation(recipeId);
+  }
+
+  openDessert() {
+    this.dessertUI.openCase();
   }
 
   openShop(tab = 'restock') {

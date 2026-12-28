@@ -1,4 +1,4 @@
-import { RECIPES } from '../data/recipes.js';
+import { RECIPES, DESSERTS } from '../data/recipes.js';
 
 export const RENT = 18;
 export const UTILITIES = 6;
@@ -76,13 +76,22 @@ export class EconomyManager {
     return Math.round(price * 100) / 100;
   }
 
-  serveCustomer(customer, drink, patienceRatio) {
+  serveCustomer(customer, drink, patienceRatio, order = null) {
     const recipe = RECIPES[drink.recipeId];
-    const price = this.priceFor(drink.recipeId);
+    const drinkPrice = this.priceFor(drink.recipeId);
+    const dessert = order?.dessertId ? DESSERTS[order.dessertId] : null;
+    const dessertPrice = dessert ? Math.round(dessert.price * 100) / 100 : 0;
+    const price = Math.round((drinkPrice + dessertPrice) * 100) / 100;
     const quality = drink.quality;
     const qFactor = Math.max(0, (quality - 42) / 58);
-    const tipBase = qFactor * 2.6 + patienceRatio * 1.9;
-    let tip = Math.max(0, tipBase) * this.tipMultiplier();
+    const tipBase = qFactor * 2.6 + patienceRatio * 1.9 + (dessert ? 0.35 : 0);
+    const requestedAddons = Array.isArray(order?.addons) ? order.addons : [];
+    const haveAddons = Array.isArray(drink.addons) ? drink.addons : [];
+    const specialsMet = requestedAddons.length > 0 && requestedAddons.every((a) => haveAddons.includes(a));
+    const specialBonus = specialsMet
+      ? (requestedAddons.length >= 2 ? 1.6 : 1.0) * this.tipMultiplier()
+      : 0;
+    let tip = Math.max(0, tipBase) * this.tipMultiplier() + specialBonus;
     tip = Math.round(tip * 20) / 20;
     if (tip < 0.1) tip = 0;
     const total = Math.round((price + tip) * 100) / 100;
@@ -90,9 +99,17 @@ export class EconomyManager {
     this.addMoney(price, { revenue: true });
     if (tip > 0) this.addMoney(tip, { tip: true });
 
+    const orderRight = quality >= 55 && (!requestedAddons.length || specialsMet);
     this.state.daily.served += 1;
-    if (quality >= 55) this.state.daily.correct += 1;
+    if (orderRight) this.state.daily.correct += 1;
     else this.state.daily.incorrect += 1;
+
+    if (requestedAddons.length) {
+      if (specialsMet) {
+        this.state.daily.specialsFulfilled += 1;
+        this.state.stats.specialsFulfilled += 1;
+      }
+    }
 
     let rep = 0;
     if (quality >= 90) rep += 1.0;
@@ -101,9 +118,16 @@ export class EconomyManager {
     else rep -= 0.8;
     if (patienceRatio > 0.55) rep += 0.35;
     else if (patienceRatio < 0.18) rep -= 0.35;
+    if (requestedAddons.length) {
+      if (specialsMet) rep += requestedAddons.length >= 2 ? 0.5 : 0.3;
+      else rep -= 0.3;
+    }
     this.adjustReputation(rep, 'service');
     this.app.audio.play(quality >= 90 ? 'success' : 'heart', 0.5);
-    return { price, tip, total, quality, patience: patienceRatio, rep, recipe };
+    return {
+      price, drinkPrice, dessertPrice, tip, total, quality, patience: patienceRatio, rep, recipe,
+      dessert, specialsMet, specialsRequested: requestedAddons.length, requestedAddons,
+    };
   }
 
   applyDailyPassive() {
@@ -144,6 +168,9 @@ export class EconomyManager {
       incorrect: s.daily.incorrect,
       lost: s.daily.lost,
       drinks: s.daily.drinks,
+      dessertsSold: s.daily.dessertsSold || 0,
+      specialsOffered: s.daily.specialsOffered || 0,
+      specialsFulfilled: s.daily.specialsFulfilled || 0,
       repBefore,
       repAfter,
       repDelta: Math.round((repAfter - repBefore) * 10) / 10,
