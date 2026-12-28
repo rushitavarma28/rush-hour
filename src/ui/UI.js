@@ -258,12 +258,22 @@ export class UI {
 
   updateClock() {
     if (!this.scene) return;
+    const s = this.app.state;
     const clock = this.hudLayer.querySelector('#hud-clock');
     const phase = this.hudLayer.querySelector('#hud-phase');
     const sun = this.hudLayer.querySelector('#hud-sun');
-    if (clock) clock.textContent = formatClock(this.app.state.time);
-    if (phase) phase.textContent = phaseLabel(this.app.state.time);
-    if (sun) sun.classList.toggle('evening', phaseFor(this.app.state.time) === 'evening');
+    if (clock) clock.textContent = formatClock(s.time);
+    if (phase) {
+      const p = phaseLabel(s.time);
+      const lights = this.app.lighting;
+      let label = p;
+      if (lights?.isClosing(s.time)) label = s.lightsOn ? 'Closing · lights on' : 'Closing';
+      else if (p === 'Evening') label = `Evening · lamps ${s.lightsOn ? 'on' : 'off'}`;
+      phase.textContent = label;
+      phase.classList.toggle('lights-on', !!s.lightsOn);
+      phase.classList.toggle('lights-warn', !!s.lightsOn && !!lights?.isClosing(s.time));
+    }
+    if (sun) sun.classList.toggle('evening', phaseFor(s.time) === 'evening');
   }
 
   updateOrders(force = false) {
@@ -500,7 +510,7 @@ export class UI {
     modal.wrap.querySelector('[data-quit]').addEventListener('click', () => {
       this.confirm({
         title: 'Return to the title screen?',
-        copy: 'Your progress is saved first. The café will keep the lights on for you.',
+        copy: 'Your progress is saved first. The room will be waiting when you return.',
         confirmLabel: 'Save & quit',
         onConfirm: () => this.app.toMenu(),
       });
@@ -609,7 +619,7 @@ export class UI {
         <div class="inventory-item">${icon(this.app, 'ui', 'people')}<div class="inv-copy"><div class="inv-name">4. Keep the case stocked</div><div class="inv-use">Click a pastry in the case to order more from the bakery, or top up low stock. Sold-out pastries leave guests waiting.</div></div></div>
         <div class="inventory-item">${icon(this.app, 'ui', 'star')}<div class="inv-copy"><div class="inv-name">5. Keep the room warm</div><div class="inv-use">Restock, upgrade, and rearrange between guests. Special requests and quick service earn extra tips and reputation.</div></div></div>
       </div>
-      <p class="pause-note">Guests wait, but they are patient in a cozy café. A full tray, a missing ingredient, or a forgotten order all change the kind of day you have. Each new day brings new recipes, pastries, rush hours, and regulars. Closing time is 10 PM. You can also close early at the front door.</p>
+      <p class="pause-note">Guests wait, but they are patient in a cozy café. A full tray, a missing ingredient, or a forgotten order all change the kind of day you have. Each new day brings new recipes, pastries, rush hours, and regulars. Daytime runs on natural light; once evening settles in, switch the café lamps on at the brass switch on the front of the counter. At closing time (10 PM), switch them off at the counter to lock up. You can also close early at the front door — once the lamps are off.</p>
     `;
     this.openWindow({
       title: 'How to Play', sub: 'the barista basics', cls: 'inventory-window', body,

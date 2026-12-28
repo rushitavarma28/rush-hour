@@ -54,15 +54,8 @@ export class FurnitureManager {
     this.sprites.set(item.uid, img);
     if (def.glow) {
       const glow = this.scene.add.image(item.x + def.w / 2, item.y + 14, 'fx_glow');
-      glow.setScale(1.15, 0.9).setAlpha(0.34).setDepth(1).setBlendMode(Phaser.BlendModes.ADD);
-      this.scene.tweens.add({
-        targets: glow,
-        alpha: { from: 0.26, to: 0.4 },
-        duration: 1900,
-        yoyo: true,
-        repeat: -1,
-        ease: 'Sine.easeInOut',
-      });
+      glow.setScale(1.15, 0.9).setAlpha(0).setDepth(1).setBlendMode(Phaser.BlendModes.ADD);
+      // Glow follows the café lamps; LightingManager drives its alpha each frame.
       img.glow = glow;
     }
   }

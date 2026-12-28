@@ -238,6 +238,7 @@ export class AudioManager {
       case 'ice': this.ice(t, volume); break;
       case 'stir': this.noise(0.4, 1800, 0.03 * volume, 'bandpass', 1200); break;
       case 'page': this.noise(0.15, 2600, 0.035 * volume, 'highpass', 1600); break;
+      case 'switch': this.noise(0.06, 1700, 0.055 * volume, 'bandpass', 900); this.tone(190, 0.07, 'square', 0.035 * volume, t, 130); break;
       case 'step': this.noise(0.08, 420, 0.028 * volume, 'lowpass'); break;
       case 'meow': this.meow(t, volume); break;
       case 'purr': this.purr(t, volume); break;

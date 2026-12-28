@@ -43,6 +43,7 @@ export function makeDefaultState() {
     time: 7 * 60,
     money: 65,
     reputation: 50,
+    lightsOn: false,
     inventory: { ...STARTING_INVENTORY },
     desserts: { ...STARTING_DESSERT_STOCK },
     unlockedRecipes: [...STARTING_RECIPES],
@@ -104,6 +105,8 @@ export function validateState(raw) {
   s.time = num(raw.time, 420, 0, 1439);
   s.money = num(raw.money, def.money, -999, 999999);
   s.reputation = num(raw.reputation, 50, 0, 100);
+  // The café lamps can only ever be on during the evening.
+  s.lightsOn = bool(raw.lightsOn, false) && s.time >= 17 * 60;
 
   s.inventory = { ...def.inventory };
   if (raw.inventory && typeof raw.inventory === 'object') {

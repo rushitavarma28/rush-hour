@@ -9,6 +9,7 @@ import {
   makeSyrupRack,
   makePrepStation,
   makeCat as makeCatArt,
+  makeLightSwitch,
 } from './equipmentArt.js';
 
 const P2 = (w, h) => new Painter(w, h, 2);
@@ -888,6 +889,8 @@ export function addObjectTextures(scene) {
   addTexture(scene, 'eq_syrup_rack', makeSyrupRack());
   addTexture(scene, 'eq_prep_station', makePrepStation());
   addTexture(scene, 'cat_sleep', makeCatArt());
+  addTexture(scene, 'fx_light_switch_off', makeLightSwitch(false));
+  addTexture(scene, 'fx_light_switch_on', makeLightSwitch(true));
   addTexture(scene, 'fx_shadow', makeShadow());
   addTexture(scene, 'fx_glow', makeGlow());
   addTexture(scene, 'fx_steam', makeSteamPuff());

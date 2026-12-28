@@ -40,7 +40,7 @@ const BASE_AGENDA_DAY_2 = {
   ],
   events: [
     { at: 600, text: 'A delivery van stops outside. The bakery brought fresh pastries.' },
-    { at: 1020, text: 'The lamps come on. The evening crowd is trickling in.' },
+    { at: 1020, text: 'Dusk settles over the café. Switch on the lamps as the evening crowd trickles in.' },
   ],
 };
 

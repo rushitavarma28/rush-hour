@@ -6,7 +6,7 @@ import { PlayerController } from '../systems/PlayerController.js';
 import { FurnitureManager } from '../systems/FurnitureManager.js';
 import { InteractionSystem } from '../systems/InteractionSystem.js';
 import { CustomerManager } from '../systems/CustomerManager.js';
-import { DayCycle, finalizeDay, formatClock, phaseFor } from '../systems/DayCycle.js';
+import { DayCycle, finalizeDay, formatClock } from '../systems/DayCycle.js';
 import { BARK_LINES } from '../data/dialogue.js';
 import { planForDay } from '../data/difficulty.js';
 
@@ -125,7 +125,15 @@ export class CafeScene extends Phaser.Scene {
       const waiting = orders.find((o) => !o.drinkServed && !this.app.coffee.findDrinkFor(o.drinkId, o.addons || []));
       ui.openCoffee(waiting?.drinkId || null);
     };
+    const lighting = this.app.lighting;
     const items = [
+      {
+        id: 'light_switch', kind: 'object',
+        x: 360, y: 255, range: 54, clickRadius: 32,
+        get label() { return lighting?.promptLabel?.() || 'Light switch'; },
+        stand: { x: 360, y: 296 },
+        action: () => { lighting?.toggle?.(); },
+      },
       {
         id: 'prep_station', kind: 'object',
         x: 137, y: 226, range: 88, clickRadius: 44,
@@ -281,27 +289,12 @@ export class CafeScene extends Phaser.Scene {
   }
 
   setupLighting() {
-    this.lightOverlay = this.add.rectangle(0, 0, 960, 540, 0x324061, 0)
-      .setOrigin(0)
-      .setDepth(6800)
-      .setBlendMode(Phaser.BlendModes.MULTIPLY);
-    this.setLighting(phaseFor(this.app.state.time), true);
+    this.app.lighting.attach(this);
   }
 
   setLighting(phase, instant = false) {
-    if (!this.lightOverlay) return;
-    const settings = {
-      morning: { color: 0xffd9a6, alpha: 0.035 },
-      afternoon: { color: 0xffd0a0, alpha: 0.08 },
-      evening: { color: 0x44507a, alpha: 0.24 },
-    };
-    const target = settings[phase] || settings.morning;
-    this.lightOverlay.setFillStyle(target.color, 1);
-    if (instant) {
-      this.lightOverlay.setAlpha(target.alpha);
-    } else {
-      this.tweens.add({ targets: this.lightOverlay, alpha: target.alpha, duration: 1600, ease: 'Sine.easeInOut' });
-    }
+    // Lighting follows the light switch + the café clock (see LightingManager).
+    this.app.lighting?.refresh(phase, instant);
   }
 
   setupCat() {
@@ -338,6 +331,11 @@ export class CafeScene extends Phaser.Scene {
   // ------------------------------------------------------------------
   askCloseEarly() {
     const state = this.app.state;
+    if (this.app.lighting?.isOn) {
+      this.app.audio.play('error', 0.35);
+      this.app.ui.toast('The café lights are still on. Switch them off at the counter switch before closing up.', 'warn', 4200);
+      return;
+    }
     this.app.ui.confirm({
       header: 'The front door',
       title: 'Hang the closed sign?',
@@ -522,6 +520,7 @@ export class CafeScene extends Phaser.Scene {
     }
 
     this.interactions.update();
+    this.app.lighting?.update(dt);
     this.app.ui.tick(dt);
     this.refreshOrdersHudThrottled(dt);
 

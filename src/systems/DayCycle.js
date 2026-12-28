@@ -60,7 +60,7 @@ export class DayCycle {
       const messages = {
         morning: 'Morning light. The first regulars are on their way.',
         afternoon: 'Afternoon. The café settles into its busiest stretch.',
-        evening: 'Evening. Lamps on, voices low. The cozy hours.',
+        evening: 'Evening. The daylight is fading — switch on the café lamps at the counter switch (E) when you are ready.',
       };
       this.app.ui?.toast(messages[phase], 'success');
       this.scene.setLighting?.(phase);
@@ -76,6 +76,14 @@ export class DayCycle {
     }
     if (state.time >= CLOSE_TIME) {
       state.time = CLOSE_TIME;
+      // Closing routine: the lamps stay on until the player switches them off.
+      if (this.app.lighting?.isOn) {
+        if (!this.warned.has('lightsOff')) {
+          this.warned.add('lightsOff');
+          this.app.ui?.toast('Closing time. The café lights are still on — switch them off at the counter switch to lock up.', 'warn', 5600);
+        }
+        return;
+      }
       this.scene.endDay(false);
     }
   }
@@ -108,6 +116,8 @@ export function beginNextDay(app) {
   const state = app.state;
   state.day += 1;
   state.time = OPEN_TIME;
+  // A new morning starts with every lamp switched off.
+  state.lightsOn = false;
   resetDaily(state);
   const unlocked = ensureRecipeUnlocks(state);
   // New pastries arrive with a small welcome batch so the first guest who

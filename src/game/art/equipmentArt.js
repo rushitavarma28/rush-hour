@@ -422,6 +422,52 @@ export function makePrepStation() {
   return p;
 }
 
+// Brass light switch with a little pilot lamp and a chunky toggle.
+// Two textures (off/on) so the fixture itself shows the café's light state.
+export function makeLightSwitch(on = false) {
+  const p = P2(22, 30);
+  // soft cast shadow on the counter front
+  p.shadow(11.4, 27.2, 9.6, 2.1, 0.22);
+  // brass wall plate
+  p.gradRR(
+    2, 2, 18, 26, 3,
+    on
+      ? [[0, '#f6e3b2'], [0.45, '#ddbd7c'], [1, '#a9834a']]
+      : [[0, '#cdbb98'], [0.5, '#a9916d'], [1, '#7d6849']],
+    false, 'rgba(44,30,20,0.78)', 1,
+  );
+  p.rr(3, 3, 16, 1.2, 0.6, on ? 'rgba(255,250,230,0.65)' : 'rgba(255,247,224,0.4)');
+  // plate screws
+  for (const sy of [5.1, 24.8]) {
+    p.ell(11, sy, 0.85, 0.85, '#7d6a4c');
+    p.r(10.5, sy - 0.4, 1.1, 0.5, 'rgba(255,246,222,0.55)');
+  }
+  // pilot light window
+  p.rr(7.9, 7.2, 6.2, 3.6, 1.4, '#3a2c20', 'rgba(18,12,8,0.75)', 0.5);
+  if (on) {
+    p.ell(11, 9, 2.5, 1.6, '#f2b954');
+    p.ell(11, 9, 1.6, 1.05, '#ffe9ae');
+    p.ell(10.4, 8.5, 0.7, 0.45, 'rgba(255,255,246,0.95)');
+  } else {
+    p.ell(11, 9.1, 2.2, 1.35, '#594635');
+    p.ell(10.4, 8.6, 0.6, 0.35, 'rgba(255,240,210,0.18)');
+  }
+  // toggle slot
+  p.rr(9.2, 13, 3.6, 8.8, 1.7, '#392a1e', 'rgba(22,14,9,0.75)', 0.5);
+  // chunky toggle lever — up when the lights are on, down when off
+  if (on) {
+    p.rr(9.1, 13.1, 3.8, 4.6, 1.7, '#f8e8c2', 'rgba(56,38,25,0.7)', 0.6);
+    p.rr(9.9, 13.7, 1.4, 2.8, 0.7, 'rgba(255,255,248,0.82)');
+    p.ell(11, 13.9, 1.25, 1.0, '#ffe8b4');
+  } else {
+    p.rr(9.1, 17.2, 3.8, 4.6, 1.7, '#e5d2ae', 'rgba(56,38,25,0.7)', 0.6);
+    p.rr(9.9, 17.8, 1.2, 2.8, 0.6, 'rgba(255,252,240,0.52)');
+  }
+  // tiny engraved label
+  p.rr(7.2, 23.3, 7.6, 1.2, 0.4, on ? 'rgba(122,84,32,0.68)' : 'rgba(72,54,37,0.55)');
+  return p;
+}
+
 export function makeCat() {
   const p = P2(28, 22);
   p.shadow(14, 20, 12, 2.6, 0.26);

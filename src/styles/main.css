@@ -621,6 +621,10 @@ body {
 .hud-day .clock { font-family: var(--font-display); font-size: 21px; line-height: 1; letter-spacing: 0.5px; display: flex; align-items: center; gap: 5px; }
 .hud-day .phase { font-size: 14px; color: var(--wood-dark); letter-spacing: 0.8px; text-transform: uppercase; }
 .hud-day .phase::before { content: '•'; margin-right: 4px; color: var(--gold); }
+.hud-day .phase.lights-on { color: #8a5a22; }
+.hud-day .phase.lights-on::before { color: #e39a2d; text-shadow: 0 0 6px rgba(255, 196, 92, 0.9); }
+.hud-day .phase.lights-warn { color: var(--danger); }
+.hud-day .phase.lights-warn::before { color: var(--danger); text-shadow: none; }
 .hud-day .sun { width: 12px; height: 12px; background: var(--gold); display: inline-block; box-shadow: 0 0 0 2px rgba(233,185,101,0.25); }
 .hud-day .sun.evening { background: var(--coral); }
 
