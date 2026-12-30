@@ -164,11 +164,14 @@ export class LightingManager {
     // Broad warm pools over counters, furniture and the seating floor.
     for (const pool of LAMP_POOLS) addGlow(pool);
 
-    // The counter-front switch itself: always readable, above the mood layers.
+    // The counter-front switch itself. It lives on the wall face (depth 280,
+    // the bottom edge of the counter), so a player standing at the counter in
+    // front of it draws above the switch instead of appearing behind/under it.
+    // The dusk/warm mood layers above still tint it along with the room.
     this.switchSprite = scene.add.image(346, 236, this.isOn ? 'fx_light_switch_on' : 'fx_light_switch_off')
       .setOrigin(0, 0)
       .setScale(0.62)
-      .setDepth(6960);
+      .setDepth(280);
 
     this._onShutdown = () => this.detach(scene);
     scene.events.once('shutdown', this._onShutdown);

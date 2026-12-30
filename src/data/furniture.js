@@ -126,18 +126,17 @@ export function furnitureById(id) {
 export const FIXED_OBSTACLES = [
   // counter
   { x: 96, y: 224, w: 576, h: 56, label: 'counter' },
-  // Counter-top equipment and wall units. These footprints follow the painted
-  // solid body of each texture (measured from the alpha bounds at 0.5 scale),
-  // not the padded sprite canvas. Counter-top units are clipped at the counter
-  // top y=224 so they do not overlap the counter solid below it.
-  { x: 102, y: 202, w: 68, h: 22, label: 'prep station' },
-  { x: 191, y: 196, w: 74, h: 28, label: 'espresso machine' },
-  { x: 292, y: 197, w: 28, h: 27, label: 'grinder' },
-  { x: 380, y: 203, w: 69, h: 21, label: 'syrup rack' },
-  { x: 508, y: 202, w: 42, h: 22, label: 'register' },
-  // The pastry case sticks out past the counter's right end, so it keeps its
-  // full visible height (its lower sliver past x=672 is not covered by the counter).
-  { x: 560, y: 183, w: 120, h: 60, label: 'pastry case' },
+  // Counter-top equipment rests on the counter: only its base footprint is
+  // solid, and that sits inside the counter collider above. Keeping the old
+  // billboard-sized boxes here created invisible walls in the staff aisle
+  // behind the counter (the elevated body of a machine is not floor space).
+  { x: 104, y: 228, w: 66, h: 11, label: 'prep station' },
+  { x: 191, y: 230, w: 74, h: 10, label: 'espresso machine' },
+  { x: 293, y: 230, w: 26, h: 12, label: 'grinder' },
+  { x: 380, y: 228, w: 69, h: 10, label: 'syrup rack' },
+  { x: 508, y: 226, w: 42, h: 12, label: 'register' },
+  // Pastry case base cabinet; its glass top is elevated, not floor space.
+  { x: 560, y: 222, w: 118, h: 19, label: 'pastry case' },
   { x: 736, y: 112, w: 48, h: 91, label: 'fridge' },
   { x: 819, y: 104, w: 106, h: 61, label: 'pantry' },
   // right-wall bakery sideboard / cake display. It is painted directly into the
@@ -152,12 +151,11 @@ export const FIXED_OBSTACLES = [
   // squeeze the walkway around the counter ends.
   { x: 8, y: 96, w: 34, h: 40, label: 'bar plant' },
   { x: 914, y: 96, w: 34, h: 42, label: 'bar shelf plant' },
-  // The brass light switch is mounted on the counter-front wall at x≈346..373,
-  // y≈236..273. The counter solid blocks it from the customer side; this wall
-  // pier seals the staff-side approach directly behind/above the fixture so the
-  // player cannot stand inside the wall or under the switch from any direction,
-  // while the staff passage stays open behind/above it.
-  { x: 336, y: 184, w: 48, h: 40, label: 'light switch wall' },
+  // The brass light switch is fixed to the counter-front wall at x≈346..373,
+  // y≈236..273. Give the fixture its own hitbox (coincident with the solid
+  // counter face) so the player cannot pass through or under it, without
+  // putting any invisible blocker into the staff aisle behind the counter.
+  { x: 346, y: 236, w: 28, h: 38, label: 'light switch' },
   // Corner pedal bin (painted at x=112..156, y=412..466). Kept clear of
   // furniture placement and physically solid from all sides.
   { x: 117, y: 421, w: 33, h: 40, label: 'trash bin' },

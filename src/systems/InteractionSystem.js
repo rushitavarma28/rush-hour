@@ -118,10 +118,12 @@ export class InteractionSystem {
     }
     const nav = this.scene.playerNav || this.scene.nav;
     const behindCounter = this.scene.isBehindCounter?.(player.x, player.y);
-    // Clicking a guest while working behind the counter walks to the staff
-    // side opposite them, never around the counter into the queue.
-    const staffStand = item.kind === 'customer' && behindCounter
-      ? nav.nearestWalkable(item.x, 226)
+    // Clicking a guest or counter station while working behind the counter
+    // walks to the staff side opposite it, never around the counter into the
+    // customer queue.
+    const worksFromStaffSide = item.kind === 'customer' || item.staffSide;
+    const staffStand = worksFromStaffSide && behindCounter
+      ? nav.nearestWalkable(item.x, item.kind === 'customer' ? 226 : 208)
       : null;
     const stand = staffStand
       || item.stand

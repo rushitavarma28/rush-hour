@@ -160,28 +160,28 @@ export class CafeScene extends Phaser.Scene {
         action: () => ui.openTrash(),
       },
       {
-        id: 'prep_station', kind: 'object',
+        id: 'prep_station', kind: 'object', staffSide: true,
         x: 137, y: 226, range: 88, clickRadius: 44,
         label: 'Check the prep counter',
         stand: { x: 137, y: 298 },
         action: () => ui.openInventory(),
       },
       {
-        id: 'espresso', kind: 'object',
+        id: 'espresso', kind: 'object', staffSide: true,
         x: 228, y: 232, range: 78, clickRadius: 46,
         label: 'Use the espresso machine',
         stand: { x: 228, y: 300 },
         action: openCoffeeForWaiting,
       },
       {
-        id: 'syrup_rack', kind: 'object',
+        id: 'syrup_rack', kind: 'object', staffSide: true,
         x: 414, y: 224, range: 84, clickRadius: 42,
         label: 'Use the syrup & topping bar',
         stand: { x: 414, y: 300 },
         action: openCoffeeForWaiting,
       },
       {
-        id: 'grinder', kind: 'object',
+        id: 'grinder', kind: 'object', staffSide: true,
         x: 306, y: 232, range: 74, clickRadius: 38,
         label: 'Check the grinder',
         stand: { x: 306, y: 300 },
@@ -194,14 +194,14 @@ export class CafeScene extends Phaser.Scene {
         },
       },
       {
-        id: 'register', kind: 'object',
+        id: 'register', kind: 'object', staffSide: true,
         x: 529, y: 232, range: 76, clickRadius: 44,
         label: 'Open the register',
         stand: { x: 529, y: 300 },
         action: () => ui.openShop('restock'),
       },
       {
-        id: 'dessert_case', kind: 'object',
+        id: 'dessert_case', kind: 'object', staffSide: true,
         x: 620, y: 222, range: 86, clickRadius: 66,
         label: 'Visit the pastry case',
         stand: { x: 620, y: 302 },
@@ -523,7 +523,9 @@ export class CafeScene extends Phaser.Scene {
   }
 
   onFurnitureChanged() {
-    // Nav grid rebuilds inside the furniture manager; just keep the HUD in sync.
+    // Nav grid rebuilds inside the furniture manager; drop any seat
+    // reservations for furniture that no longer exists and keep HUD in sync.
+    this.customerManager?.pruneSeatOwners?.();
     this.app.ui?.refreshHud();
   }
 

@@ -102,6 +102,7 @@ export class FurnitureManager {
       def.seats.forEach((seat, i) => {
         seats.push({
           key: `${item.uid}_${i}`,
+          tableKey: item.uid,
           x: item.x + seat.x,
           y: item.y + seat.y,
           facing: seat.facing || 'down',

@@ -296,24 +296,62 @@ export class CustomerManager {
     customer.showBubble();
   }
 
+  pruneSeatOwners(seats = this.furniture.getSeats()) {
+    const valid = new Set(seats.map((s) => s.key));
+    for (const key of [...this.seatOwner.keys()]) {
+      if (!valid.has(key)) this.seatOwner.delete(key);
+    }
+  }
+
   getFreeSeats() {
     const seats = this.furniture.getSeats();
+    this.pruneSeatOwners(seats);
     return seats.filter((s) => !this.seatOwner.has(s.key));
   }
 
+  occupiedSeatsByTable(seats) {
+    const counts = new Map();
+    for (const s of seats) {
+      if (!this.seatOwner.has(s.key)) continue;
+      const tableKey = s.tableKey || s.key;
+      counts.set(tableKey, (counts.get(tableKey) || 0) + 1);
+    }
+    return counts;
+  }
+
   reserveSeat(customer) {
-    const seats = this.getFreeSeats();
-    if (!seats.length) return null;
+    const allSeats = this.furniture.getSeats();
+    this.pruneSeatOwners(allSeats);
+    const free = allSeats.filter((s) => !this.seatOwner.has(s.key));
+    if (!free.length) return null;
     const c = customer.container;
-    seats.sort((a, b) => Math.hypot(a.x - c.x, a.y - c.y) - Math.hypot(b.x - c.x, b.y - c.y));
-    const seat = seats[0];
+    const cx = c?.x ?? 480;
+    const cy = c?.y ?? 312;
+    const occupied = this.occupiedSeatsByTable(allSeats);
+    // Seat single guests at empty tables first so the room fills naturally
+    // instead of stacking everyone at the nearest table. Only share a table
+    // (its second seat) once every available table already has a guest.
+    const emptyTableSeats = free.filter((s) => !(occupied.get(s.tableKey || s.key) > 0));
+    const pool = emptyTableSeats.length ? emptyTableSeats : free;
+    pool.sort((a, b) => {
+      const da = Math.hypot(a.x - cx, a.y - cy);
+      const db = Math.hypot(b.x - cx, b.y - cy);
+      return da - db || String(a.key).localeCompare(String(b.key));
+    });
+    const seat = pool[0];
     this.seatOwner.set(seat.key, customer.uid);
+    // Attach the reservation to the guest immediately: they can expire or be
+    // dismissed while still walking from the counter to the chair, and
+    // releaseSeat() must still know which seat to free.
+    customer.seat = seat;
     return seat;
   }
 
   releaseSeat(customer) {
     if (customer.seat) {
-      this.seatOwner.delete(customer.seat.key);
+      if (this.seatOwner.get(customer.seat.key) === customer.uid) {
+        this.seatOwner.delete(customer.seat.key);
+      }
       customer.seat = null;
     }
   }
@@ -575,6 +613,8 @@ export class CustomerManager {
   remove(customer) {
     const index = this.customers.indexOf(customer);
     if (index >= 0) this.customers.splice(index, 1);
+    this.releaseSeat(customer);
+    this.freeQueueSlot(customer);
     customer.destroy();
     this.scene.refreshOrdersHud?.();
   }
