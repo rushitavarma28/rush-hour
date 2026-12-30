@@ -52,8 +52,7 @@ window.addEventListener('resize', fitFrame);
 window.addEventListener('orientationchange', fitFrame);
 fitFrame();
 
-// Right-clicking the tray offers "pour it out" in the interface, so keep the
-// browser's context menu out of the café.
+// Keep the browser's context menu out of the café while playing.
 document.addEventListener('contextmenu', (event) => {
   if (event.target.closest?.('#game-frame')) event.preventDefault();
 });

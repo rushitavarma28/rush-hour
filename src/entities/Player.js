@@ -82,21 +82,56 @@ export class Player {
   }
 
   setTray(tray) {
-    const key = tray.map((d) => `${d.recipeId}:${Math.round(d.quality)}`).join('|');
+    // Build a stable visual key covering every kind of physical tray item:
+    // main drinks, separate extra-shot cups and carryable pastries.
+    const key = (tray || []).map((it) => {
+      const type = it.type || 'drink';
+      const id = type === 'pastry' ? it.dessertId : type === 'extrashot' ? 'shot' : it.recipeId;
+      return `${it.uid || ''}:${type}:${id}:${Math.round(it.quality ?? 0)}:${(it.addons || []).join('+')}`;
+    }).join('|');
     if (key === this.trayKey) return;
     this.trayKey = key;
     this.trayContainer.removeAll(true);
-    tray.slice(0, 3).forEach((drink, i) => {
-      const img = this.scene.add.image((i - (tray.length - 1) / 2) * 18, -i * 3, `drink_${drink.recipeId}`);
-      img.setScale(0.68);
-      img.setOrigin(0.5, 0.9);
-      const shadow = this.scene.add.ellipse(0, 0, 12, 3, 0x2b1d14, 0.22);
-      shadow.setPosition(img.x, 5);
+    const items = (tray || []).slice(0, 6);
+    if (!items.length) return;
+    const n = items.length;
+    // Up to three items sit comfortably in one row; bigger loads tighten up
+    // and ride on a slightly wider wooden serving tray.
+    const compact = n > 3;
+    const spacing = compact ? 22 : 18;
+    const startX = -((n - 1) * spacing) / 2;
+    const boardW = (n - 1) * spacing + (compact ? 38 : 42);
+    this.trayContainer.add(this.scene.add.ellipse(0, 7, boardW + 4, 12, 0x2b1d14, 0.22));
+    this.trayContainer.add(this.scene.add.ellipse(0, 3, boardW, 13, 0x9a6b45, 0.97).setStrokeStyle(1.5, 0x4f3324, 0.95));
+    this.trayContainer.add(this.scene.add.ellipse(0, 1.5, boardW - 7, 8, 0xc08e60, 0.85));
+    items.forEach((item, i) => {
+      const type = item.type || 'drink';
+      const tex = type === 'pastry'
+        ? `dessert_${item.dessertId}`
+        : type === 'extrashot'
+          ? 'drink_espresso'
+          : `drink_${item.recipeId}`;
+      if (!this.scene.textures.exists(tex)) return;
+      const x = startX + i * spacing;
+      const scale = compact
+        ? (type === 'pastry' ? 0.66 : type === 'extrashot' ? 0.45 : 0.56)
+        : (type === 'pastry' ? 0.8 : type === 'extrashot' ? 0.52 : 0.64);
+      const baseY = type === 'pastry' ? -1 : type === 'extrashot' ? -1 : -i * 0.5;
+      const shadow = this.scene.add.ellipse(x, 2, type === 'pastry' ? 15 : 12, 4, 0x2b1d14, 0.24);
       this.trayContainer.add(shadow);
+      if (type === 'extrashot') {
+        // A tiny saucer ring makes the separate espresso cup easy to read.
+        const saucer = this.scene.add.ellipse(x, 1, 11, 3.2, 0xf6e7c9, 0.9)
+          .setStrokeStyle(1, 0x6b4a32, 0.7);
+        this.trayContainer.add(saucer);
+      }
+      const img = this.scene.add.image(x, baseY, tex)
+        .setScale(scale)
+        .setOrigin(0.5, 0.9);
       this.trayContainer.add(img);
       this.scene.tweens.add({
         targets: img,
-        y: -i * 3 - 2,
+        y: baseY - 2,
         duration: 900 + i * 120,
         yoyo: true,
         repeat: -1,

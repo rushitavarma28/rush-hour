@@ -152,6 +152,15 @@ export const FIXED_OBSTACLES = [
   // squeeze the walkway around the counter ends.
   { x: 8, y: 96, w: 34, h: 40, label: 'bar plant' },
   { x: 914, y: 96, w: 34, h: 42, label: 'bar shelf plant' },
+  // The brass light switch is mounted on the counter-front wall at x≈346..373,
+  // y≈236..273. The counter solid blocks it from the customer side; this wall
+  // pier seals the staff-side approach directly behind/above the fixture so the
+  // player cannot stand inside the wall or under the switch from any direction,
+  // while the staff passage stays open behind/above it.
+  { x: 336, y: 184, w: 48, h: 40, label: 'light switch wall' },
+  // Corner pedal bin (painted at x=112..156, y=412..466). Kept clear of
+  // furniture placement and physically solid from all sides.
+  { x: 117, y: 421, w: 33, h: 40, label: 'trash bin' },
 ];
 
 export const PLACEMENT_ZONE = { x: 24, y: 300, w: 912, h: 206 };

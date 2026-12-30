@@ -56,6 +56,8 @@ export class CafeScene extends Phaser.Scene {
       const img = this.add.image(eq.x, eq.y, eq.key).setOrigin(0, 0).setScale(0.5);
       img.setDepth(eq.y + img.height * 0.5);
     }
+    // Corner pedal bin: static café fixture, physically solid and interactive.
+    this.trashCan = this.add.image(112, 412, 'eq_trash_can').setOrigin(0, 0).setScale(0.5).setDepth(464);
 
     this.nav = new Navigation(960, 540);
     // The player's physics body is 18×13 and its feet sit near the bottom of
@@ -142,13 +144,20 @@ export class CafeScene extends Phaser.Scene {
     const items = [
       {
         id: 'light_switch', kind: 'object',
-        x: 360, y: 255, range: 54, clickRadius: 32,
+        x: 360, y: 255, range: 62, clickRadius: 34,
         get label() { return lighting?.promptLabel?.() || 'Light switch'; },
         stand: { x: 360, y: 296 },
         // Mounted on the customer-facing side of the counter; don't let it
         // steal the prompt while the player is working behind the bar.
         available: (px, py) => py > 282,
         action: () => { lighting?.toggle?.(); },
+      },
+      {
+        id: 'trash_can', kind: 'object',
+        x: 134, y: 444, range: 76, clickRadius: 46,
+        label: 'Use the bin',
+        stand: { x: 174, y: 448 },
+        action: () => ui.openTrash(),
       },
       {
         id: 'prep_station', kind: 'object',
@@ -336,6 +345,40 @@ export class CafeScene extends Phaser.Scene {
     });
   }
 
+  // Visual + tactile confirmation when something is dropped in the bin.
+  trashFeedback() {
+    if (!this.trashCan) return;
+    this.tweens.killTweensOf(this.trashCan);
+    this.trashCan.setAngle(0).setScale(0.5);
+    this.tweens.add({
+      targets: this.trashCan,
+      angle: { from: -7, to: 7 },
+      scaleX: 0.54,
+      scaleY: 0.47,
+      duration: 75,
+      yoyo: true,
+      repeat: 3,
+      ease: 'Sine.easeInOut',
+      onComplete: () => {
+        if (!this.trashCan) return;
+        this.trashCan.setAngle(0).setScale(0.5);
+      },
+    });
+    const x = this.trashCan.x + 22;
+    const y = this.trashCan.y + 12;
+    const spark = this.add.image(x, y, 'fx_sparkle').setDepth(9000).setScale(0.9);
+    this.tweens.add({
+      targets: spark,
+      y: y - 26,
+      alpha: 0,
+      scale: 1.7,
+      duration: 720,
+      ease: 'Sine.easeOut',
+      onComplete: () => spark.destroy(),
+    });
+    this.showWorldBubble(x, y - 22, 'Binned!', 1100);
+  }
+
   petCat() {
     if (this.purrCooldown > 0) {
       this.app.ui.toast('The cat is asleep. Deeply, professionally asleep.', 'info', 2200);
@@ -378,7 +421,7 @@ export class CafeScene extends Phaser.Scene {
       madeCoffee: 'One cup on the tray. Carry it to the guest who ordered it and press E to serve.',
       servedOne: 'That is the whole rhythm of the place. Coffee, conversation, repeat.',
       openedShop: 'Restocking before the afternoon rush is a kindness to your future self.',
-      caseHint: 'The pastry case! Hand over desserts from here, or click a pastry to restock it before it runs out.',
+      caseHint: 'The pastry case! Pick up the pastry a guest asked for and carry it on your tray to serve. Use +1 to order more from the bakery when stock runs low.',
     }[step];
     if (copy) this.time.delayedCall(2600, () => this.app.ui.toast(copy, 'info', 4200));
   }
@@ -523,7 +566,7 @@ export class CafeScene extends Phaser.Scene {
     const lines = [
       `Served ${s.daily.served} guests and made ${s.daily.drinks} drinks.`,
       `${s.daily.correct} cups landed right; ${s.daily.incorrect} did not.`,
-      `${s.daily.dessertsSold || 0} pastries handed over from the case.`,
+      `${s.daily.dessertsSold || 0} pastries carried over from the case.`,
       `${s.daily.specialsFulfilled || 0} of ${s.daily.specialsOffered || 0} special requests fulfilled.`,
       `${s.daily.lost} guests left before their order arrived.`,
       `Revenue ${s.daily.revenue.toFixed(2)} with ${s.daily.tips.toFixed(2)} in tips.`,

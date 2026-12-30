@@ -10,6 +10,7 @@ import { ShopUI } from './ShopUI.js';
 import { ReportUI } from './ReportUI.js';
 import { DessertUI } from './DessertUI.js';
 import { esc, money, icon, el, qualityClass } from './helpers.js';
+import { trayItemType, trayItemName } from '../systems/CoffeeMaker.js';
 
 export class UI {
   constructor(app, root) {
@@ -218,40 +219,145 @@ export class UI {
     if (!this.scene) return;
     const trayEl = this.hudLayer.querySelector('#hud-tray');
     if (!trayEl) return;
+    const coffee = this.app.coffee;
     const tray = this.app.state.tray || [];
-    if (!tray.length) {
-      trayEl.innerHTML = '<span class="tray-label">Tray</span><span class="tray-empty">empty</span>';
-      return;
+    const limit = coffee.trayLimit();
+    const full = tray.length >= limit;
+    const slots = [];
+    for (let i = 0; i < limit; i++) {
+      const item = tray[i];
+      if (!item) {
+        slots.push(`<span class="tray-slot empty" title="Open tray slot (${i + 1} of ${limit})"></span>`);
+        continue;
+      }
+      const type = trayItemType(item);
+      const name = trayItemName(item);
+      const detail = type === 'extrashot'
+        ? 'Extra shot in its own cup · serve with the matching drink'
+        : type === 'pastry'
+          ? `${name} · carried from the pastry case`
+          : `${name}${item.quality != null ? ` · ${item.quality}% quality` : ''}`;
+      const tex = type === 'pastry'
+        ? icon(this.app, 'desserts', item.dessertId)
+        : type === 'extrashot'
+          ? icon(this.app, 'drinks', 'espresso')
+          : icon(this.app, 'drinks', item.recipeId);
+      const badge = type === 'drink'
+        ? `<span class="quality ${qualityClass(item.quality)}"></span>`
+        : `<span class="slot-kind">${type === 'pastry' ? 'P' : 'S'}</span>`;
+      slots.push(`<div class="tray-drink tray-${type}" data-uid="${esc(item.uid)}" data-type="${type}" title="${esc(detail)}">
+        ${tex}
+        ${(item.addons || []).length ? '<span class="tray-plus" title="Special request in this drink">+</span>' : ''}
+        ${badge}
+      </div>`);
     }
-    trayEl.innerHTML = `<span class="tray-label">Tray</span>${tray.map((drink) => {
-      const recipe = RECIPES[drink.recipeId];
-      const addonLabels = (drink.addons || []).map((a) => ADDONS[a]?.label || a);
-      return `<div class="tray-drink" data-uid="${esc(drink.uid)}" title="${esc(recipe.name)}${addonLabels.length ? ` + ${esc(addonLabels.join(' + '))}` : ''} · ${drink.quality}% quality">
-        ${icon(this.app, 'drinks', drink.recipeId)}
-        ${addonLabels.length ? '<span class="tray-plus" title="Special request added">+</span>' : ''}
-        <span class="quality ${qualityClass(drink.quality)}"></span>
-      </div>`;
-    }).join('')}`;
+    trayEl.classList.toggle('full', full);
+    trayEl.innerHTML = `<span class="tray-label">Tray <b>${tray.length}/${limit}</b>${full ? ' <em>full</em>' : ''}</span><div class="tray-slots">${slots.join('')}</div>`;
     trayEl.querySelectorAll('.tray-drink').forEach((node) => {
       node.addEventListener('click', () => {
-        const drink = (this.app.state.tray || []).find((d) => d.uid === node.dataset.uid);
-        if (!drink) return;
-        const addonLabels = (drink.addons || []).map((a) => ADDONS[a]?.label || a);
-        this.toast(`${RECIPES[drink.recipeId].name}${addonLabels.length ? ` + ${addonLabels.join(' + ')}` : ''} · ${drink.quality}% quality — carry it to a waiting guest.`, 'info');
+        const item = (this.app.state.tray || []).find((d) => d.uid === node.dataset.uid);
+        if (!item) return;
+        const type = trayItemType(item);
+        const name = trayItemName(item);
+        const detail = type === 'extrashot'
+          ? 'Extra shot in its own cup — it has to go out alongside the matching drink. Take it to the bin in the café corner to discard it.'
+          : type === 'pastry'
+            ? `${name} — carry it to the guest who ordered it, or discard it at the bin in the café corner.`
+            : `${name}${item.quality != null ? ` · ${item.quality}% quality` : ''} — carry it to a waiting guest, or discard it at the bin in the café corner.`;
+        this.toast(detail, 'info', 3400);
       });
-      node.addEventListener('contextmenu', (event) => {
-        event.preventDefault();
-        const uid = node.dataset.uid;
-        this.confirm({
-          title: 'Pour it out?',
-          copy: 'This drink will be discarded and the ingredients won\'t come back.',
-          confirmLabel: 'Pour it out',
-          danger: true,
-          onConfirm: () => {
-            this.app.coffee.discardDrink(uid);
-            this.refreshHud();
-          },
-        });
+    });
+  }
+
+  // ------------------------------------------------------------------
+  // Trash can: discard wrongly made items, freeing tray slots
+  // ------------------------------------------------------------------
+  openTrash() {
+    if (!this.scene) return;
+    if (this.trashModal) {
+      this.renderTrashBody();
+      return;
+    }
+    this.trashModal = this.openWindow({
+      title: 'The Bin',
+      sub: 'scraps & second thoughts',
+      cls: 'trash-window',
+      body: '<div class="trash-body"></div>',
+      footer: '<span class="trash-note">Discarded items free their tray slots and never count toward a guest\'s order.</span><button class="btn small" data-close>Close</button>',
+      icon: icon(this.app, 'ui', 'trash', 'header-icon'),
+      onClose: () => {
+        this.trashModal = null;
+      },
+    });
+    this.renderTrashBody();
+  }
+
+  renderTrashBody() {
+    const modal = this.trashModal;
+    if (!modal) return;
+    const body = modal.wrap.querySelector('.trash-body');
+    if (!body) return;
+    const coffee = this.app.coffee;
+    const tray = this.app.state.tray || [];
+    const sub = modal.wrap.querySelector('.window-sub');
+    if (sub) sub.textContent = `tray ${tray.length}/${coffee.trayLimit()} · ${coffee.trayFree()} free`;
+    if (!tray.length) {
+      body.innerHTML = `<div class="trash-empty">${icon(this.app, 'ui', 'trash', 'trash-empty-icon')}<div><b>Nothing to bin.</b><span>Your tray is empty (0/${coffee.trayLimit()}). Wrong drinks, extra cups and unwanted pastries can be dropped in here.</span></div></div>`;
+      return;
+    }
+    body.innerHTML = `
+      <div class="trash-intro">Choose an item from your tray to drop in the bin. The slot frees up straight away, and the item is gone for good.</div>
+      <div class="trash-list">
+        ${tray.map((item) => {
+          const type = trayItemType(item);
+          const name = trayItemName(item);
+          const tex = type === 'pastry'
+            ? icon(this.app, 'desserts', item.dessertId)
+            : type === 'extrashot'
+              ? icon(this.app, 'drinks', 'espresso')
+              : icon(this.app, 'drinks', item.recipeId);
+          const detail = type === 'pastry'
+            ? 'Pastry from the display case'
+            : type === 'extrashot'
+              ? 'Extra shot in its own cup'
+              : `${RECIPES[item.recipeId]?.name || 'Drink'}${(item.addons || []).length ? ` + ${item.addons.map((a) => ADDONS[a]?.label || a).join(' + ')}` : ''} · ${item.quality ?? 0}% quality`;
+          return `<div class="trash-row">
+            <span class="trash-row-icon">${tex}</span>
+            <span class="trash-row-copy"><b>${esc(name)}</b><span>${esc(detail)}</span></span>
+            <button class="btn tiny danger" data-bin="${esc(item.uid)}" title="Discard this item">Bin it</button>
+          </div>`;
+        }).join('')}
+      </div>
+      <div class="trash-footer-row">
+        <span>Removing an item will never mark an order as served.</span>
+        <button class="btn small" data-empty-tray ${tray.length ? '' : 'disabled'}>${icon(this.app, 'ui', 'trash', 'inline-icon')} Empty the whole tray</button>
+      </div>
+    `;
+    body.querySelectorAll('[data-bin]').forEach((button) => {
+      button.addEventListener('click', () => {
+        const item = this.app.coffee.discardItem(button.dataset.bin);
+        if (item) {
+          this.refreshHud();
+          this.renderTrashBody();
+        }
+      });
+    });
+    body.querySelector('[data-empty-tray]')?.addEventListener('click', () => {
+      const items = [...(this.app.state.tray || [])];
+      if (!items.length) return;
+      this.confirm({
+        title: 'Empty the whole tray?',
+        copy: `${items.length} item${items.length > 1 ? 's' : ''} will go in the bin. Nothing will count toward a guest's order.`,
+        confirmLabel: 'Bin everything',
+        danger: true,
+        onConfirm: () => {
+          items.forEach((item) => this.app.coffee.removeItem(item.uid));
+          this.app.audio.play('trash', 0.6);
+          this.toast(`Binned ${items.length} item${items.length > 1 ? 's' : ''}. Tray 0/${this.app.coffee.trayLimit()}.`, 'success', 2600);
+          this.app.scene?.trashFeedback?.();
+          this.refreshHud();
+          this.renderTrashBody();
+        },
       });
     });
   }
@@ -295,23 +401,28 @@ export class UI {
     // rather than hiding someone's order off the edge of the screen.
     ordersEl.innerHTML = orders.slice(0, 6).map((o) => {
       const recipe = RECIPES[o.drinkId];
-      const ready = !o.drinkServed && this.app.coffee.findDrinkFor(o.drinkId, o.addons || []);
+      const drinkReady = !o.drinkServed && this.app.coffee.findDrinkFor(o.drinkId, o.addons || []);
+      const dessert = o.dessertId ? DESSERTS[o.dessertId] : null;
+      const dessertStock = dessert ? this.app.desserts?.stock(o.dessertId) || 0 : 0;
+      const carryingDessert = dessert
+        ? (this.app.coffee.getTray() || []).some((it) => trayItemType(it) === 'pastry' && it.dessertId === o.dessertId)
+        : false;
+      const ready = (o.drinkServed || drinkReady) && (!dessert || o.dessertServed || carryingDessert);
       const p = Math.round(o.patience * 100);
       const cls = p < 25 ? 'low' : p < 55 ? 'warn' : '';
       const name = o.customerName.split(' ')[0];
       const addonText = (o.addons || []).map((a) => ADDONS[a]?.label || a).join(' + ');
-      const dessert = o.dessertId ? DESSERTS[o.dessertId] : null;
-      const dessertStock = dessert ? this.app.desserts?.stock(o.dessertId) || 0 : 0;
       const allDone = o.drinkServed && (!dessert || o.dessertServed);
       const extras = [];
       if (addonText) {
         extras.push(`<span class="ticket-pill special" title="Special request: ${esc(addonText)}">＋ ${esc(addonText)}</span>`);
       }
       if (dessert) {
-        const dCls = o.dessertServed ? 'done' : dessertStock > 0 ? '' : 'wait';
-        extras.push(`<span class="ticket-pill ${dCls}" title="${esc(dessert.name)}${o.dessertServed ? ' served' : dessertStock > 0 ? ' · in the pastry case' : ' · sold out'}">${icon(this.app, 'desserts', o.dessertId)}${esc(dessert.name)}${o.dessertServed ? ' ✓' : dessertStock > 0 ? '' : ' · out'}</span>`);
+        const dCls = o.dessertServed ? 'done' : carryingDessert ? 'on-tray' : dessertStock > 0 ? '' : 'wait';
+        const dTitle = `${dessert.name}${o.dessertServed ? ' served' : carryingDessert ? ' · on your tray' : dessertStock > 0 ? ' · in the pastry case — pick it up and carry it over' : ' · sold out'}`;
+        const dNote = o.dessertServed ? ' ✓' : carryingDessert ? ' · carrying' : dessertStock > 0 ? '' : ' · out';
+        extras.push(`<span class="ticket-pill ${dCls}" title="${esc(dTitle)}">${icon(this.app, 'desserts', o.dessertId)}${esc(dessert.name)}${dNote}</span>`);
       }
-      const drinkCls = o.drinkServed ? 'done' : '';
       const rows = [
         `<div class="ticket-drink ${o.drinkServed ? 'done' : ''}">${icon(this.app, 'drinks', o.drinkId)} <span>${o.drinkServed ? '✓ ' : ''}${esc(recipe.name)}</span></div>`,
         extras.length ? `<div class="ticket-extras">${extras.join('')}</div>` : '',
@@ -615,9 +726,10 @@ export class UI {
       <div class="inventory-grid" style="grid-template-columns:1fr 1fr">
         <div class="inventory-item">${icon(this.app, 'ui', 'cup')}<div class="inv-copy"><div class="inv-name">1. Take an order</div><div class="inv-use">Walk up to a guest with a speech bubble and press E to hear their order. The bubble shows the drink, any pastry, and special requests.</div></div></div>
         <div class="inventory-item">${icon(this.app, 'ui', 'tray')}<div class="inv-copy"><div class="inv-name">2. Make the drink</div><div class="inv-use">Use the espresso machine or syrup rack. Pick the recipe, add the right ingredients — plus any requested extras — then stop each timing needle in the green.</div></div></div>
-        <div class="inventory-item">${icon(this.app, 'ui', 'dessert')}<div class="inv-copy"><div class="inv-name">3. Serve drink &amp; pastry</div><div class="inv-use">Carry the cup to the guest and press E. Hand over pastries from the pastry case (or the Pastry button). Drink and pastry can go in either order.</div></div></div>
-        <div class="inventory-item">${icon(this.app, 'ui', 'people')}<div class="inv-copy"><div class="inv-name">4. Keep the case stocked</div><div class="inv-use">Click a pastry in the case to order more from the bakery, or top up low stock. Sold-out pastries leave guests waiting.</div></div></div>
-        <div class="inventory-item">${icon(this.app, 'ui', 'star')}<div class="inv-copy"><div class="inv-name">5. Keep the room warm</div><div class="inv-use">Restock, upgrade, and rearrange between guests. Special requests and quick service earn extra tips and reputation.</div></div></div>
+        <div class="inventory-item">${icon(this.app, 'ui', 'dessert')}<div class="inv-copy"><div class="inv-name">3. Serve drink &amp; pastry</div><div class="inv-use">Carry the cup to the guest and press E. Open the pastry case to pick up the pastry they asked for — it rides on your tray until you hand it over. An extra shot travels in its own little cup beside the drink and takes its own tray slot; every other extra (syrups, cream, milks) goes into the main cup.</div></div></div>
+        <div class="inventory-item">${icon(this.app, 'ui', 'trash')}<div class="inv-copy"><div class="inv-name">4. Mind your tray</div><div class="inv-use">Tray space grows with the days: 2 slots on Day 1, then 3, 4, and 5 (the dual boiler adds one more). A full tray stops new drinks and pickups. Take mistakes or unwanted pastries to the bin in the café corner to free their slots — discarded items never count as served.</div></div></div>
+        <div class="inventory-item">${icon(this.app, 'ui', 'people')}<div class="inv-copy"><div class="inv-name">5. Keep the case stocked</div><div class="inv-use">Order more pastries from the case or top up low stock. Sold-out pastries leave guests waiting.</div></div></div>
+        <div class="inventory-item">${icon(this.app, 'ui', 'star')}<div class="inv-copy"><div class="inv-name">6. Keep the room warm</div><div class="inv-use">Restock, upgrade, and rearrange between guests. Special requests and quick service earn extra tips and reputation.</div></div></div>
       </div>
       <p class="pause-note">Guests wait, but they are patient in a cozy café. A full tray, a missing ingredient, or a forgotten order all change the kind of day you have. Each new day brings new recipes, pastries, rush hours, and regulars. Daytime runs on natural light; once evening settles in, switch the café lamps on at the brass switch on the front of the counter. At closing time (10 PM), switch them off at the counter to lock up. You can also close early at the front door — once the lamps are off.</p>
     `;

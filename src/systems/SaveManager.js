@@ -4,6 +4,7 @@ import {
 } from '../data/recipes.js';
 import { STARTING_FURNITURE, FURNITURE } from '../data/furniture.js';
 import { RECURRING_ORDER } from '../data/customers.js';
+import { trayLimitForDay } from './CoffeeMaker.js';
 
 export const SAVE_KEY = 'rushhour_save_v1';
 export const SETTINGS_KEY = 'rushhour_settings_v1';
@@ -153,15 +154,52 @@ export function validateState(raw) {
 
   s.tray = [];
   if (Array.isArray(raw.tray)) {
-    for (const d of raw.tray.slice(0, 8)) {
-      if (!d || !RECIPES[d.recipeId]) continue;
+    const maxItems = trayLimitForDay(s.day) + (s.upgrades.boiler ? 1 : 0);
+    for (const d of raw.tray) {
+      if (s.tray.length >= maxItems) break;
+      if (!d || typeof d !== 'object') continue;
+      const uid = typeof d.uid === 'string' && d.uid ? d.uid : `item_${Math.random().toString(36).slice(2)}`;
+      const madeDay = num(d.madeDay, 1, 1, 9999);
+      if (d.type === 'pastry') {
+        if (!DESSERTS[d.dessertId]) continue;
+        if (s.tray.some((it) => it.uid === uid)) continue;
+        s.tray.push({ type: 'pastry', uid, dessertId: d.dessertId, madeDay });
+        continue;
+      }
+      if (d.type === 'extrashot') {
+        if (s.tray.some((it) => it.uid === uid)) continue;
+        s.tray.push({
+          type: 'extrashot',
+          uid,
+          quality: num(d.quality, 60, 0, 100),
+          madeDay,
+        });
+        continue;
+      }
+      // Legacy and current main drinks.
+      if (!RECIPES[d.recipeId]) continue;
+      if (s.tray.some((it) => it.uid === uid)) continue;
+      const rawAddons = validateAddons(d.addons);
+      // Older saves folded a requested extra shot into the drink's addons.
+      // Split it back out into its own cup so the physical model stays true.
+      const hadBeans = rawAddons.includes('beans');
+      const addons = rawAddons.filter((a) => a !== 'beans');
       s.tray.push({
-        uid: typeof d.uid === 'string' ? d.uid : `drink_${Math.random().toString(36).slice(2)}`,
+        type: 'drink',
+        uid,
         recipeId: d.recipeId,
         quality: num(d.quality, 60, 0, 100),
-        madeDay: num(d.madeDay, 1, 1, 9999),
-        addons: validateAddons(d.addons),
+        madeDay,
+        addons,
       });
+      if (hadBeans && s.tray.length < maxItems) {
+        s.tray.push({
+          type: 'extrashot',
+          uid: `s_legacy_${uid}`,
+          quality: num(d.quality, 60, 0, 100),
+          madeDay,
+        });
+      }
     }
   }
 

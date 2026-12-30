@@ -100,17 +100,44 @@ export class DessertManager {
     return count;
   }
 
-  // Active, taken orders that still need their dessert handed over.
+  // Active, taken orders that still need their pastry carried over.
   pendingOrders() {
     const cm = this.app.scene?.customerManager;
     if (!cm?.getActiveOrders) return [];
     return cm.getActiveOrders().filter((o) => o.dessertId && !o.dessertServed);
   }
 
-  serveOrder(customerId) {
-    const cm = this.app.scene?.customerManager;
-    const customer = cm?.customers?.find((c) => c.uid === customerId);
-    if (!customer) return false;
-    return cm.serveDessert(customer, { fromCase: true });
+  // Pick up one pastry from the display case onto the player's tray. Stock is
+  // reserved as soon as the pastry leaves the case, and it takes a tray slot
+  // until it is served to a guest (or binned).
+  pickup(id) {
+    const d = DESSERTS[id];
+    if (!d) return false;
+    if (!this.isUnlocked(id)) {
+      this.app.ui?.toast(`${d.name} arrives on day ${d.unlockDay}.`, 'warn');
+      return false;
+    }
+    const coffee = this.app.coffee;
+    if (this.stock(id) <= 0) {
+      this.app.ui?.toast(`The case is out of ${d.name}. Order more from the bakery first.`, 'warn', 3400);
+      this.app.audio?.play('error', 0.35);
+      return false;
+    }
+    if (!coffee.canFit(1)) {
+      this.app.ui?.toast(coffee.fullReason(), 'warn', 3600);
+      this.app.audio?.play('error', 0.35);
+      return false;
+    }
+    if (!this.consume(id, 1)) return false;
+    const item = {
+      type: 'pastry',
+      uid: coffee.nextUid('p'),
+      dessertId: id,
+      madeDay: this.state.day,
+    };
+    coffee.addTrayItem(item);
+    this.app.ui?.toast(`Picked up a ${d.name.toLowerCase()} — tray ${coffee.trayCount()}/${coffee.trayLimit()}. Carry it to the guest.`, 'success', 2600);
+    this.app.audio?.play('click', 0.45);
+    return true;
   }
 }

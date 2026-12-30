@@ -160,7 +160,7 @@ export class CoffeeUI {
           ? `<div class="coffee-order-tag ${reqAddons.length ? 'special' : ''}">${icon(this.app, 'drinks', matching.drinkId)}<span><span class="tag-label">${reqAddons.length ? 'special request' : 'waiting'}</span><br><b>${esc(matching.customerName.split(' ')[0])}</b>${reqAddons.length ? ` <i>＋ ${esc(reqLabels.join(' + '))}</i>` : ''}</span></div>`
           : '<div class="coffee-order-tag"><span class="tag-label">free pour</span> <b>no order selected</b></div>'}
         ${matching?.dessertId ? `<div class="coffee-order-tag side">${icon(this.app, 'desserts', matching.dessertId)}<span><span class="tag-label">also waiting</span><br><b>${esc(DESSERTS[matching.dessertId]?.name || matching.dessertId)}</b></span></div>` : ''}
-        <span class="coffee-head-hint">Tray ${(s.tray || []).length} / ${this.app.coffee.trayLimit()} · Esc to step away</span>
+        <span class="coffee-head-hint">Tray ${(s.tray || []).length} / ${this.app.coffee.trayLimit()}${this.app.coffee.trayCount() >= this.app.coffee.trayLimit() ? ' · FULL' : ''} · Esc to step away</span>
       </div>
     `;
     const rail = `
@@ -207,7 +207,12 @@ export class CoffeeUI {
       const wanted = reqAddons.includes(id);
       const label = ADDONS[id]?.short || INGREDIENTS[id].short;
       if (wanted) {
-        extraLines.push(`<div class="ing-extra good">✓ ${esc(label)} — special request met</div>`);
+        const note = id === 'beans'
+          ? `${over} extra shot${over > 1 ? 's' : ''} in ${over > 1 ? 'their own cups' : 'its own cup'} (+${over} tray slot${over > 1 ? 's' : ''}) — special request met`
+          : `${label} — special request met`;
+        extraLines.push(`<div class="ing-extra good">✓ ${esc(note)}</div>`);
+      } else if (id === 'beans') {
+        extraLines.push(`<div class="ing-extra bad">＋ ${over} extra shot${over > 1 ? 's' : ''} in a separate cup (+${over} slot${over > 1 ? 's' : ''}) — not requested (quality penalty)</div>`);
       } else if (ADDONS[id]) {
         extraLines.push(`<div class="ing-extra bad">＋ ${esc(label)} — not requested (quality penalty)</div>`);
       } else {
@@ -251,8 +256,17 @@ export class CoffeeUI {
   renderStation() {
     const r = this.recipe;
     const can = this.app.coffee.canMake(this.recipeId);
+    const needed = this.app.coffee.neededSlots(this.recipeId, this.selected);
+    const fits = this.app.coffee.canFit(needed);
     const reqAddons = this.requestAddons();
     const reqLabels = reqAddons.map((a) => ADDONS[a]?.short || a);
+    const beanReq = reqAddons.includes('beans');
+    const otherReq = reqAddons.filter((a) => a !== 'beans');
+    const reqNote = beanReq
+      ? `<div class="special-request-note" style="background:rgba(214,154,98,0.18);border-color:rgba(110,68,40,0.4);color:#5c3b24"><b>Extra shot:</b> add one more coffee bean than the recipe. It is poured into a <b>separate little cup</b> beside the drink and takes its own tray slot.${otherReq.length ? ` Keep ${esc(otherReq.map((a) => ADDONS[a]?.short || a).join(' + '))} in the main cup.` : ''}</div>`
+      : otherReq.length
+        ? `<div class="special-request-note"><b>Special request:</b> add ${otherReq.map((a) => `<span class="req-chip">${esc(ADDONS[a]?.short || a)}</span>`).join(' + ')} to the cup on top of the recipe — it stays in the main drink.</div>`
+        : '';
     if (this.phase === 'prep') {
       return `
         <div class="station-col">
@@ -265,8 +279,9 @@ export class CoffeeUI {
               <div class="station-step-kicker">On the menu</div>
               <div class="station-step-title">${esc(r.name)}</div>
               <div class="station-step-desc">${esc(r.blurb)}</div>
-              ${reqAddons.length ? `<div class="special-request-note"><b>Special request:</b> add ${reqAddons.map((a, i) => `${i ? ' + ' : ''}<span class="req-chip">${esc(ADDONS[a]?.short || a)}</span>`).join('')} to the cup on top of the recipe.</div>` : ''}
+              ${reqNote}
               ${can.ok ? '' : `<div class="station-warning">${esc(can.reason)} — restock at the market or free up your tray.</div>`}
+              ${can.ok && !fits ? `<div class="station-warning">This cup needs <b>${needed} tray slots</b> (drink${needed > 1 ? ' + separate extra-shot cup' : ''}) but only <b>${this.app.coffee.trayFree()}</b> ${this.app.coffee.trayFree() === 1 ? 'is' : 'are'} free on your tray (${this.app.coffee.trayCount()}/${this.app.coffee.trayLimit()}). Serve a guest or use the bin first.</div>` : ''}
               <div class="recipe-facts" style="justify-content:flex-start;margin-top:7px">
                 <span class="recipe-fact"><b>${money(r.price)}</b></span>
                 <span class="recipe-fact"><b>${r.steps.length}</b> steps</span>
@@ -344,6 +359,10 @@ export class CoffeeUI {
     const addonLine = (result.drink?.addons || []).length
       ? `<div class="result-detail" style="margin-top:3px">In the cup: <b>${esc((result.drink.addons || []).map((a) => ADDONS[a]?.short || a).join(' + '))}</b></div>`
       : '';
+    const shotCount = (result.extraShots || []).length;
+    const shotLine = shotCount
+      ? `<div class="result-detail shot-line" style="margin-top:3px"><b>${shotCount > 1 ? `${shotCount} extra-shot cups` : '1 extra-shot cup'}</b> on the side — serve it alongside the drink${shotCount > 1 ? 's' : ''}.</div>`
+      : '';
     const requestLine = hadRequest
       ? `<div class="result-request ${missed.length ? 'bad' : 'good'}">${missed.length ? `Special request not met — ${esc(missed.map((a) => ADDONS[a]?.short || a).join(' + '))} still needed` : `Special request met: ${esc(met.map((a) => ADDONS[a]?.short || a).join(' + '))} ✓`}</div>`
       : '';
@@ -354,8 +373,9 @@ export class CoffeeUI {
           <div class="result-title">${esc(r.name)}</div>
           <div class="result-quality">${Array.from({ length: 5 }, (_, i) => `<span class="star ${i < stars ? '' : 'dim'}">★</span>`).join('')}</div>
           <div class="result-detail">${esc(copy)}</div>
-          <div class="result-detail" style="margin-top:3px">Quality <b>${result.quality}%</b> · on your tray now</div>
+          <div class="result-detail" style="margin-top:3px">Quality <b>${result.quality}%</b> · on your tray now${result.slotsUsed ? ` · ${result.slotsUsed} slot${result.slotsUsed > 1 ? 's' : ''} used` : ''}</div>
           ${addonLine}
+          ${shotLine}
           ${requestLine}
         </div>
         <div class="station-actions" style="margin-top:auto">
@@ -370,6 +390,7 @@ export class CoffeeUI {
     if (!r) return false;
     const can = this.app.coffee.canMake(this.recipeId);
     if (!can.ok) return false;
+    if (!this.app.coffee.canFit(this.app.coffee.neededSlots(this.recipeId, this.selected))) return false;
     for (const [id, qty] of Object.entries(r.ingredients)) {
       if ((this.selected[id] || 0) < qty) return false;
     }
@@ -450,7 +471,13 @@ export class CoffeeUI {
   startBrewing() {
     if (!this.canStart()) {
       this.app.audio.play('error', 0.4);
-      this.ui.toast(this.app.coffee.canMake(this.recipeId).reason || 'Check the ingredients and any special request.', 'warn');
+      const can = this.app.coffee.canMake(this.recipeId);
+      if (can.ok && !this.app.coffee.canFit(this.app.coffee.neededSlots(this.recipeId, this.selected))) {
+        const needed = this.app.coffee.neededSlots(this.recipeId, this.selected);
+        this.ui.toast(`This needs ${needed} tray slots but only ${this.app.coffee.trayFree()} ${this.app.coffee.trayFree() === 1 ? 'is' : 'are'} free (${this.app.coffee.trayCount()}/${this.app.coffee.trayLimit()}). Serve a guest or use the bin first.`, 'warn', 3800);
+      } else {
+        this.ui.toast(can.reason || 'Check the ingredients and any special request.', 'warn');
+      }
       return;
     }
     this.phase = 'steps';

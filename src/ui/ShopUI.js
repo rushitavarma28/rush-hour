@@ -124,7 +124,7 @@ export class ShopUI {
       <div class="restock-section-title"><span>From the bakery · the pastry case</span><span>${this.app.desserts.totalStock()} in the case</span></div>
       ${dessertRows || '<div class="market-note">The bakery case opens on Day 1.</div>'}
       ${upcoming.length ? `<div class="market-note" style="margin-top:4px">More pastries arrive in the case on ${upcoming.map((d) => `Day ${d}`).join(', ')}.</div>` : ''}
-      <div class="market-note" style="margin-top:10px">Trays can hold ${this.app.coffee.trayLimit()} drinks. Ingredients are used only when a drink is finished, so experimenting is safe until the last pour.</div>
+      <div class="market-note" style="margin-top:10px">Your tray holds ${this.app.coffee.trayLimit()} items right now — drinks, separate extra-shot cups and pastries each take one slot. Ingredients are used only when a drink is finished, so experimenting is safe until the last pour.</div>
     `;
   }
 

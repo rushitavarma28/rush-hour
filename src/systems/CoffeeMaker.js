@@ -1,5 +1,46 @@
-import { RECIPES, INGREDIENTS, INGREDIENT_ORDER, ADDONS, isTimingStep } from '../data/recipes.js';
+import {
+  RECIPES, INGREDIENTS, INGREDIENT_ORDER, DESSERTS, ADDONS, isTimingStep,
+} from '../data/recipes.js';
 import { bus } from '../game/EventBus.js';
+
+// Tray capacity grows with the café: early days are snug, later days roomier.
+// The dual-boiler upgrade adds one more slot on top.
+//   Day 1: 2 slots · Day 2: 3 · Day 3: 4 · Day 4+: 5 (+1 with the boiler)
+export function trayLimitForDay(day) {
+  const d = Math.max(1, Math.floor(Number(day) || 1));
+  if (d <= 1) return 2;
+  if (d === 2) return 3;
+  if (d === 3) return 4;
+  return 5;
+}
+
+// One physical item on the tray. Every entry takes a single slot:
+//  - a main drink (type 'drink' or legacy entries without a type)
+//  - a separate extra-shot espresso cup (type 'extrashot')
+//  - a pastry carried from the display case (type 'pastry')
+export function trayItemType(item) {
+  if (!item) return 'drink';
+  if (item.type === 'pastry' || item.type === 'extrashot') return item.type;
+  return 'drink';
+}
+
+export function trayItemName(item) {
+  if (!item) return 'Item';
+  const type = trayItemType(item);
+  if (type === 'pastry') return DESSERTS[item.dessertId]?.name || 'Pastry';
+  if (type === 'extrashot') return 'Extra shot cup';
+  const base = RECIPES[item.recipeId]?.name || 'Drink';
+  const addons = (item.addons || []).map((a) => ADDONS[a]?.short || ADDONS[a]?.label || a);
+  return addons.length ? `${base} + ${addons.join(' + ')}` : base;
+}
+
+export function trayItemDetail(item) {
+  if (!item) return '';
+  const type = trayItemType(item);
+  if (type === 'pastry') return `${trayItemName(item)} · carried from the pastry case`;
+  if (type === 'extrashot') return 'Extra shot in its own espresso cup · serve alongside the drink';
+  return `${trayItemName(item)} · ${Math.round(item.quality ?? 0)}% quality`;
+}
 
 export class CoffeeMaker {
   constructor(app) {
@@ -16,7 +57,35 @@ export class CoffeeMaker {
   }
 
   trayLimit() {
-    return this.state.upgrades.boiler ? 3 : 2;
+    return trayLimitForDay(this.state.day) + (this.state.upgrades.boiler ? 1 : 0);
+  }
+
+  trayCount() {
+    return this.getTray().length;
+  }
+
+  trayFree() {
+    return Math.max(0, this.trayLimit() - this.trayCount());
+  }
+
+  canFit(additional = 1) {
+    return this.trayCount() + Math.max(0, additional) <= this.trayLimit();
+  }
+
+  fullReason() {
+    return `Your tray is full (${this.trayCount()}/${this.trayLimit()}). Serve a guest or take something to the bin first.`;
+  }
+
+  // How many physical slots a brew will take: the main drink plus one little
+  // espresso cup for every extra shot of beans poured above the recipe.
+  neededSlots(recipeId, selected = {}) {
+    const requiredBeans = RECIPES[recipeId]?.ingredients?.beans || 0;
+    const extra = Math.max(0, (selected?.beans || 0) - requiredBeans);
+    return 1 + extra;
+  }
+
+  nextUid(prefix = 'd') {
+    return `${prefix}${Date.now()}_${++this.uid}`;
   }
 
   stock(id) {
@@ -27,7 +96,7 @@ export class CoffeeMaker {
     const r = RECIPES[recipeId];
     if (!r) return { ok: false, reason: 'Unknown recipe' };
     if (!this.state.unlockedRecipes.includes(recipeId)) return { ok: false, reason: 'Recipe not unlocked' };
-    if (this.getTray().length >= this.trayLimit()) return { ok: false, reason: 'Your tray is full' };
+    if (this.getTray().length >= this.trayLimit()) return { ok: false, reason: this.fullReason() };
     for (const [ing, qty] of Object.entries(r.ingredients)) {
       if (this.stock(ing) < qty) return { ok: false, reason: `Not enough ${INGREDIENTS[ing].name.toLowerCase()}` };
     }
@@ -59,6 +128,20 @@ export class CoffeeMaker {
       }
     }
 
+    // Any coffee beans above the recipe amount become a separate espresso
+    // shot in its own little cup, so the drink + cup take two tray slots.
+    const extraShotCount = Math.max(0, (selected.beans || 0) - (recipe.ingredients.beans || 0));
+    const slotsNeeded = 1 + extraShotCount;
+    if (!this.canFit(slotsNeeded)) {
+      const free = this.trayFree();
+      return {
+        ok: false,
+        reason: extraShotCount > 0
+          ? `A drink plus ${extraShotCount} separate extra-shot cup${extraShotCount > 1 ? 's' : ''} needs ${slotsNeeded} tray slots — only ${free} free (${this.trayCount()}/${this.trayLimit()}). Serve or bin something first.`
+          : this.fullReason(),
+      };
+    }
+
     const requested = [...new Set(Array.isArray(opts.requestedAddons) ? opts.requestedAddons : [])]
       .filter((id) => !!ADDONS[id]);
 
@@ -70,7 +153,9 @@ export class CoffeeMaker {
       if (!over) continue;
       const wanted = requested.filter((a) => a === ing).length;
       extras += Math.max(0, over - wanted);
-      if (ADDONS[ing] && over > 0 && !addons.includes(ing)) addons.push(ing);
+      // Extra beans are served in a separate cup (handled above); every other
+      // requested modification is folded into the single main drink.
+      if (ing !== 'beans' && ADDONS[ing] && over > 0 && !addons.includes(ing)) addons.push(ing);
     }
 
     const timingSteps = recipe.steps.filter((s) => isTimingStep(s)).length;
@@ -87,14 +172,29 @@ export class CoffeeMaker {
       if (qty > 0) this.state.inventory[ing] = Math.max(0, this.stock(ing) - qty);
     }
 
+    const madeDay = this.state.day;
     const drink = {
-      uid: `d${Date.now()}_${++this.uid}`,
+      type: 'drink',
+      uid: this.nextUid('d'),
       recipeId,
       quality,
-      madeDay: this.state.day,
+      madeDay,
       addons,
     };
     this.state.tray.push(drink);
+
+    const extraShots = [];
+    for (let i = 0; i < extraShotCount; i++) {
+      const shot = {
+        type: 'extrashot',
+        uid: this.nextUid('s'),
+        quality,
+        madeDay,
+      };
+      this.state.tray.push(shot);
+      extraShots.push(shot);
+    }
+
     this.state.daily.drinks += 1;
     this.state.stats.drinksMade += 1;
     this.app.audio.play('success', 0.35);
@@ -102,17 +202,33 @@ export class CoffeeMaker {
     bus.emit('tray:changed', this.getTray());
     this.app.ui.refreshHud?.();
 
-    const requestMet = requested.filter((a) => addons.includes(a));
-    const requestMissed = requested.filter((a) => !addons.includes(a));
-    return { ok: true, drink, quality, extras, avgTiming, requestMet, requestMissed };
+    const hasExtraShot = extraShots.length > 0;
+    const requestMet = requested.filter((a) => (a === 'beans' ? hasExtraShot : addons.includes(a)));
+    const requestMissed = requested.filter((a) => !requestMet.includes(a));
+    return {
+      ok: true,
+      drink,
+      extraShots,
+      slotsUsed: slotsNeeded,
+      quality,
+      extras,
+      avgTiming,
+      requestMet,
+      requestMissed,
+    };
   }
 
-  // Find a tray drink matching the recipe and every requested addon.
+  // Find a tray drink matching the recipe and every requested addon. An
+  // "extra shot" request is fulfilled by a separate espresso cup travelling
+  // alongside the main drink, so both must be on the tray.
   findDrinkFor(recipeId, addons = []) {
-    const need = (Array.isArray(addons) ? addons : addons ? [addons] : []).filter(Boolean);
+    const raw = (Array.isArray(addons) ? addons : addons ? [addons] : []).filter(Boolean);
+    const needExtraShot = raw.includes('beans');
+    const need = raw.filter((a) => a !== 'beans');
+    if (needExtraShot && !this.findExtraShot()) return null;
     const matches = this.getTray().filter((d) => {
+      if (trayItemType(d) !== 'drink') return false;
       if (d.recipeId !== recipeId) return false;
-      if (!need.length) return true;
       const have = Array.isArray(d.addons) ? d.addons : [];
       return need.every((a) => have.includes(a));
     });
@@ -123,25 +239,54 @@ export class CoffeeMaker {
 
   // Is there a drink on the tray with the right recipe but the wrong extras?
   findBaseDrink(recipeId) {
-    return this.getTray().find((d) => d.recipeId === recipeId) || null;
+    return this.getTray().find((d) => trayItemType(d) === 'drink' && d.recipeId === recipeId) || null;
   }
 
-  removeDrink(uid) {
+  findExtraShot() {
+    return this.getTray().find((it) => trayItemType(it) === 'extrashot') || null;
+  }
+
+  findTrayItem(uid) {
+    return this.getTray().find((it) => it.uid === uid) || null;
+  }
+
+  addTrayItem(item) {
+    this.state.tray.push(item);
+    bus.emit('tray:changed', this.getTray());
+    this.app.ui.refreshHud?.();
+    this.app.save?.();
+    return item;
+  }
+
+  removeItem(uid) {
     const idx = this.state.tray.findIndex((d) => d.uid === uid);
     if (idx >= 0) {
-      const [drink] = this.state.tray.splice(idx, 1);
+      const [item] = this.state.tray.splice(idx, 1);
       bus.emit('tray:changed', this.getTray());
       this.app.ui.refreshHud?.();
       this.app.save?.();
-      return drink;
+      return item;
     }
     return null;
   }
 
-  discardDrink(uid) {
-    this.removeDrink(uid);
+  // Kept as the drink-specific alias used by older callers/tests.
+  removeDrink(uid) {
+    return this.removeItem(uid);
+  }
+
+  discardItem(uid) {
+    const item = this.removeItem(uid);
+    if (!item) return null;
     this.app.audio.play('trash', 0.5);
-    this.app.ui.toast('Poured it out. Better luck next cup.', 'warn');
+    const label = trayItemTerm(item);
+    this.app.ui.toast(`Binned ${label}. Slot freed — tray ${this.trayCount()}/${this.trayLimit()}.`, 'success', 2600);
+    this.app.scene?.trashFeedback?.();
+    return item;
+  }
+
+  discardDrink(uid) {
+    return this.discardItem(uid);
   }
 
   clearTray() {
@@ -159,4 +304,10 @@ export class CoffeeMaker {
       low: this.stock(id) <= 3,
     }));
   }
+}
+
+// Lower-case friendly name for toast sentences ("Binned butter croissant...").
+export function trayItemTerm(item) {
+  const name = trayItemName(item);
+  return name ? name.toLowerCase() : 'item';
 }

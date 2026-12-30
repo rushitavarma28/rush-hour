@@ -368,13 +368,19 @@ export class CustomerManager {
     return this.coffeeMaker.findDrinkFor(customer.order.drinkId, customer.order.addons || []);
   }
 
+  findServingPastry(customer) {
+    if (!customer.order?.dessertId) return null;
+    return this.coffeeMaker.getTray()
+      .find((it) => it.type === 'pastry' && it.dessertId === customer.order.dessertId) || null;
+  }
+
   orderComplete(customer) {
     const o = customer.order;
     return !!o && !!o.drinkServed && (!o.dessertId || !!o.dessertServed);
   }
 
   // Main interaction with a guest: take the order, or hand over whatever
-  // part of it is ready (drink first, then the dessert from the case).
+  // part of it is ready (drink first, then the carried pastry).
   serve(customer) {
     if (!customer.order) return false;
     if (!customer.order.taken) return this.takeOrder(customer);
@@ -385,25 +391,36 @@ export class CustomerManager {
     if (!order.drinkServed) {
       const drink = this.findServingDrink(customer);
       if (drink) return this.serveDrink(customer, drink);
-    } else if (customer.servedDrink) {
-      // already handed over
     }
 
     if (order.dessertId && !order.dessertServed) {
-      const dessert = DESSERTS[order.dessertId];
-      if (this.app.desserts?.stock(order.dessertId) > 0) return this.serveDessert(customer);
-      this.app.ui.toast(`The pastry case is out of ${dessert.name}. Restock it at the case or the market.`, 'warn', 3600);
-      return false;
+      const pastry = this.findServingPastry(customer);
+      if (pastry) return this.servePastry(customer, pastry);
     }
 
     if (!order.drinkServed) {
       const recipe = RECIPES[order.drinkId];
       const base = this.coffeeMaker.findBaseDrink(order.drinkId);
-      const addonNames = (order.addons || []).map((a) => ADDONS[a]?.label || a).join(' + ');
-      if (base && order.addons?.length) {
+      const addons = order.addons || [];
+      const addonNames = addons.map((a) => ADDONS[a]?.label || a).join(' + ');
+      if (base && addons.includes('beans') && base.addons?.length === addons.filter((a) => a !== 'beans').length) {
+        this.app.ui.toast(`That ${recipe.name} still needs its extra shot — the little cup travels beside it.`, 'warn', 4200);
+      } else if (base && addons.length) {
         this.app.ui.toast(`That ${recipe.name} needs ${addonNames} for ${first}. Make one with the special request.`, 'warn', 4200);
       } else {
         this.app.ui.toast(`No ${recipe.name} on your tray. Make one at the espresso bar.`, 'warn', 3400);
+      }
+      return false;
+    }
+
+    if (order.dessertId && !order.dessertServed) {
+      const dessert = DESSERTS[order.dessertId];
+      const carried = this.coffeeMaker.getTray().some((it) => it.type === 'pastry');
+      if (this.app.desserts?.stock(order.dessertId) > 0) {
+        const lead = carried ? `That's a different pastry on your tray.` : `The ${dessert.name.toLowerCase()} is still in the case.`;
+        this.app.ui.toast(`${lead} Pick up ${first}'s ${dessert.name.toLowerCase()} from the pastry case first.`, 'warn', 3800);
+      } else {
+        this.app.ui.toast(`The pastry case is out of ${dessert.name}. Restock it at the case or the market.`, 'warn', 3600);
       }
     }
     return false;
@@ -411,12 +428,20 @@ export class CustomerManager {
 
   serveDrink(customer, drink) {
     const order = customer.order;
-    this.coffeeMaker.removeDrink(drink.uid);
+    const requested = order.addons || [];
+    const wantsExtraShot = requested.includes('beans');
+    const shot = wantsExtraShot ? this.coffeeMaker.findExtraShot() : null;
+    if (wantsExtraShot && !shot) {
+      this.app.ui.toast(`That ${RECIPES[order.drinkId].name} needs its separate extra shot cup before serving.`, 'warn', 3600);
+      return false;
+    }
+    this.coffeeMaker.removeItem(drink.uid);
+    if (shot) this.coffeeMaker.removeItem(shot.uid);
     customer.servedDrink = {
       uid: drink.uid,
       recipeId: drink.recipeId,
       quality: drink.quality,
-      addons: [...(drink.addons || [])],
+      addons: [...(drink.addons || []), ...(shot ? ['beans'] : [])],
     };
     order.drinkServed = true;
     customer.popEmote(drink.quality >= 80 ? 'fx_heart' : 'fx_sparkle');
@@ -429,23 +454,23 @@ export class CustomerManager {
     customer.setOrder(order);
     const recipe = RECIPES[order.drinkId];
     const dessert = DESSERTS[order.dessertId];
-    this.app.ui.toast(`${recipe.name} served. ${customer.name.split(' ')[0]} is still waiting on the ${dessert.name.toLowerCase()}.`, 'success', 3000);
+    const extras = shot ? ' + extra shot' : '';
+    this.app.ui.toast(`${recipe.name}${extras} served. ${customer.name.split(' ')[0]} is still waiting on the ${dessert.name.toLowerCase()}.`, 'success', 3000);
     this.scene.refreshOrdersHud?.();
     this.app.save?.();
     return true;
   }
 
-  serveDessert(customer, opts = {}) {
+  // Pastries must be picked up from the display case and carried on the tray
+  // to the guest; serving simply hands over the carried pastry.
+  servePastry(customer, pastry) {
     const order = customer.order;
     if (!order || !order.taken || order.served) return false;
     if (!order.dessertId || order.dessertServed) return false;
     const dessert = DESSERTS[order.dessertId];
-    if (!dessert || !this.app.desserts) return false;
-    if (this.app.desserts.stock(order.dessertId) <= 0) {
-      this.app.ui.toast(`The pastry case is out of ${dessert.name}. Restock it at the case or the market.`, 'warn', 3600);
-      return false;
-    }
-    this.app.desserts.consume(order.dessertId, 1);
+    if (!dessert) return false;
+    if (!pastry || pastry.type !== 'pastry' || pastry.dessertId !== order.dessertId) return false;
+    this.coffeeMaker.removeItem(pastry.uid);
     order.dessertServed = true;
     this.app.state.daily.dessertsSold += 1;
     this.app.state.stats.dessertsSold += 1;
@@ -458,8 +483,7 @@ export class CustomerManager {
     customer.setOrder(order);
     const recipe = RECIPES[order.drinkId];
     const first = customer.name.split(' ')[0];
-    const lead = opts.fromCase ? `${dessert.name} handed over to ${first}.` : `${dessert.name} served.`;
-    this.app.ui.toast(`${lead} A ${recipe.name} is still on the way.`, 'success', 3000);
+    this.app.ui.toast(`${dessert.name} served. ${first} is still waiting on a ${recipe.name}.`, 'success', 3000);
     this.scene.refreshOrdersHud?.();
     this.app.save?.();
     return true;
@@ -602,9 +626,9 @@ export class CustomerManager {
         else if (c.state === 'served') label = `Chat with ${first}`;
         else if (o?.taken && !o.served) {
           const drink = this.findServingDrink(c);
-          const dessert = o.dessertId && !o.dessertServed ? DESSERTS[o.dessertId] : null;
+          const pastry = o.dessertId && !o.dessertServed ? this.findServingPastry(c) : null;
           if (!o.drinkServed && drink) label = `Serve ${RECIPES[o.drinkId].name}`;
-          else if (dessert && (this.app.desserts?.stock(o.dessertId) || 0) > 0) label = `Serve ${dessert.name}`;
+          else if (pastry) label = `Serve ${DESSERTS[o.dessertId].name}`;
           else label = `Check on ${first}`;
         }
         return {

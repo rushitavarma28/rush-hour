@@ -500,3 +500,35 @@ export function makeCat() {
   // zzz-ish sparkle? keep subtle
   return p;
 }
+
+// A corner pedal bin for binned drinks and unwanted pastries.
+export function makeTrashCan() {
+  const p = P2(44, 54);
+  // grounded shadow
+  p.shadow(22, 49, 17, 3.6, 0.28);
+  // brushed-steel body, slightly tapered
+  p.gradRR(8, 16, 28, 31, 4, [[0, '#d5d8d6'], [0.38, '#aeb3b2'], [0.78, '#848a8b'], [1, '#5f6567']], false, 'rgba(38,32,28,0.78)', 1);
+  // vertical ribs + shine
+  for (const rx of [13, 18, 26, 31]) p.r(rx, 20, 1, 23, 'rgba(50,52,54,0.22)');
+  p.rr(11, 19, 2.4, 23, 1.2, 'rgba(255,255,250,0.36)');
+  p.rr(10, 41, 24, 2, 1, 'rgba(42,38,34,0.3)');
+  // side lift handles
+  p.ell(7.4, 24, 1.8, 2.6, '#6b7072', 'rgba(38,32,28,0.5)', 0.4);
+  p.ell(36.6, 24, 1.8, 2.6, '#6b7072', 'rgba(38,32,28,0.5)', 0.4);
+  // lid rim + domed lid
+  p.gradRR(4.4, 10, 35.2, 7, 2.4, [[0, '#eee8da'], [0.5, '#c3bcab'], [1, '#837d71']], false, 'rgba(42,32,24,0.85)', 1);
+  p.rr(7, 11.2, 30, 1.6, 0.8, 'rgba(255,252,242,0.55)');
+  p.rr(8, 16.4, 28, 2.2, 1, 'rgba(40,32,26,0.34)');
+  // top handle
+  p.rr(15.4, 5.2, 13.2, 3.2, 1.5, '#6b5a49', 'rgba(34,24,16,0.7)', 0.8);
+  p.rr(17.2, 4.4, 9.6, 1.8, 0.9, '#d6c4a1');
+  // cream badge with a little coffee-bean mark
+  p.ell(22, 31, 6.4, 6.4, '#f4e7cd', 'rgba(64,44,28,0.55)', 0.7);
+  p.ell(22, 31, 2.7, 3.5, '#6b422a');
+  p.sline(22, 28.2, 22, 33.8, '#3f2618', 0.8);
+  p.sline(20.8, 30, 21.4, 29.2, 'rgba(255,225,185,0.65)', 0.6);
+  // front pedal
+  p.rr(15.4, 45, 13.2, 3.4, 1.4, '#4e5254', 'rgba(26,22,18,0.65)', 0.6);
+  p.gradRR(12.4, 48, 19.2, 2.8, 1.2, [[0, '#e0b782'], [1, '#a67b4c']], false, 'rgba(54,36,22,0.7)', 0.6);
+  return p;
+}
