@@ -59,16 +59,16 @@ export class CafeScene extends Phaser.Scene {
 
     this.nav = new Navigation(960, 540);
     // The player's physics body is 18×13 and its feet sit near the bottom of
-    // the sprite, so a coarse grid with uniform clearance cuts corners too
-    // tightly. A finer, body-aware grid keeps click-to-walk paths physically
-    // traversable (and lets the player route around the counter and bakery
-    // display to the fridge/pantry).
-    // Margins include half a grid cell (4px) so every point inside a walkable
-    // cell clears the solids for the player's 18×13 body (which sits from
-    // y-15 to y-2 relative to the sprite's foot anchor).
+    // the sprite (body spans x±9, y-15..y-2 relative to the foot anchor). A
+    // 4px grid keeps click-to-walk paths physically traversable without
+    // wasting the narrow staff aisles behind the equipment, the gap beside
+    // the pastry case, or the passage between the fridge and bakery display.
+    // Margins are body half-extents plus half a cell (plus 1px safety) so any
+    // point inside a walkable cell clears solids for the drawn body:
+    // horizontal 9+2+1=12, above a solid 15+2=17, top edge 2-2=0.
     this.playerNav = new Navigation(960, 540, {
-      cellSize: 8,
-      margin: { left: 14, right: 14, top: 4, bottom: 20 },
+      cellSize: 4,
+      margin: { left: 12, right: 12, top: 0, bottom: 17 },
       bounds: { minX: 25, maxX: 935, minY: 111, maxY: 512 },
     });
     this.physics.world.setBounds(WORLD.x, WORLD.y, WORLD.w, WORLD.h);
@@ -145,6 +145,9 @@ export class CafeScene extends Phaser.Scene {
         x: 360, y: 255, range: 54, clickRadius: 32,
         get label() { return lighting?.promptLabel?.() || 'Light switch'; },
         stand: { x: 360, y: 296 },
+        // Mounted on the customer-facing side of the counter; don't let it
+        // steal the prompt while the player is working behind the bar.
+        available: (px, py) => py > 282,
         action: () => { lighting?.toggle?.(); },
       },
       {
@@ -234,6 +237,10 @@ export class CafeScene extends Phaser.Scene {
         x: 852, y: 234, range: 98, clickRadius: 38,
         label: 'Pet the café cat',
         stand: { x: 852, y: 322 },
+        // The cat naps on the display top; petting it only makes sense from
+        // the customer side. Without this, standing at the pantry (behind the
+        // display) picked the cat over the pantry itself.
+        available: (px, py) => py > 290,
         action: () => this.petCat(),
       },
     ];
@@ -379,6 +386,13 @@ export class CafeScene extends Phaser.Scene {
   focusCustomer(uid) {
     if (!uid) return;
     this.interactions.requestInteract(`customer_${uid}`);
+  }
+
+  // True when the player is on the staff side of the service counter (the
+  // strip behind the equipment, the left entry, or the passage beside the
+  // pastry case), as opposed to the customer floor in front of the counter.
+  isBehindCounter(x, y) {
+    return x > 40 && x < 716 && y < 250;
   }
 
   refreshOrdersHud() {

@@ -7,13 +7,14 @@ import { BARK_LINES } from '../data/dialogue.js';
 import { planForDay, rushAt } from '../data/difficulty.js';
 
 const QUEUE_SLOTS = [
-  // Spread around the rug like an actual line at the counter, so the order
-  // bubbles have room to breathe instead of stacking on top of each other.
-  { x: 480, y: 306 },
-  { x: 280, y: 316 },
-  { x: 680, y: 316 },
-  { x: 408, y: 414 },
-  { x: 560, y: 414 },
+  // All waiting spots sit along the customer-facing side of the counter
+  // (y=312, in front of the counter base ending at y=290), each opposite a
+  // spot the player can reach on the staff side of the counter.
+  { x: 488, y: 312 },
+  { x: 280, y: 312 },
+  { x: 680, y: 312 },
+  { x: 360, y: 312 },
+  { x: 136, y: 312 },
 ];
 
 const PHASES = [
@@ -591,7 +592,13 @@ export class CustomerManager {
         const first = c.name.split(' ')[0];
         let label = `Talk to ${first}`;
         const o = c.order;
-        if (c.state === 'ordering' && o && !o.taken) label = `Take ${first}'s order`;
+        const ordering = c.state === 'ordering' && !!o && !o.taken;
+        // Queue spots (and no-seat guests waiting at the bar) stand at the
+        // counter front around y=312. From the staff side the counter and
+        // equipment sit between player and guest, so reach is measured from
+        // those two positions rather than through them with a raycast.
+        const atCounter = c.x >= 84 && c.x <= 696 && c.y >= 286 && c.y <= 340;
+        if (ordering) label = `Take ${first}'s order`;
         else if (c.state === 'served') label = `Chat with ${first}`;
         else if (o?.taken && !o.served) {
           const drink = this.findServingDrink(c);
@@ -604,9 +611,13 @@ export class CustomerManager {
           id: `customer_${c.uid}`,
           kind: 'customer',
           customer: c,
+          ordering,
           x: c.x,
           y: c.y - 18,
           range: 62,
+          rangeFor: (px, py) => (
+            atCounter && this.scene.isBehindCounter?.(px, py) ? 118 : 62
+          ),
           label,
           icon: 'people',
           action: () => {

@@ -22,21 +22,40 @@ export class InteractionSystem {
     return [...this.statics, ...dynamic];
   }
 
+  rangeFor(item, px, py) {
+    if (item.rangeFor) return item.rangeFor(px, py);
+    return item.range || 60;
+  }
+
   // The interaction nearest to the player, used for the [E] prompt.
   nearest(px, py) {
     let best = null;
     let bestScore = Infinity;
+    let priority = null;
+    let priorityDist = Infinity;
+    const behindCounter = this.scene.isBehindCounter?.(px, py);
     for (const item of this.all()) {
-      const range = item.range || 60;
+      if (item.available && !item.available(px, py)) continue;
       const dx = item.x - px;
       const dy = item.y - py;
       const dist = Math.hypot(dx, dy);
-      if (dist > range) continue;
+      if (dist > this.rangeFor(item, px, py)) continue;
+      // A guest waiting directly across the counter from the player is the
+      // reason to be standing there, so prefer their order over the nearby
+      // till/syrup prompts — unless a fixture is right underfoot.
+      if (behindCounter && item.kind === 'customer' && item.ordering && Math.abs(dx) <= 20) {
+        if (dist < priorityDist) {
+          priorityDist = dist;
+          priority = item;
+        }
+        continue;
+      }
       if (dist < bestScore) {
         bestScore = dist;
         best = item;
       }
     }
+    if (priority && (!best || bestScore > 24)) return priority;
     return best;
   }
 
@@ -93,12 +112,21 @@ export class InteractionSystem {
     if (!item) return;
     const player = this.scene.player.sprite;
     const dist = Math.hypot(item.x - player.x, item.y - player.y);
-    if (dist <= (item.range || 60) * 0.95) {
+    if (dist <= this.rangeFor(item, player.x, player.y) * 0.95) {
       this.run(item);
       return;
     }
     const nav = this.scene.playerNav || this.scene.nav;
-    const stand = item.stand || nav.nearestWalkable(item.x, item.y + 52) || { x: item.x, y: item.y + 60 };
+    const behindCounter = this.scene.isBehindCounter?.(player.x, player.y);
+    // Clicking a guest while working behind the counter walks to the staff
+    // side opposite them, never around the counter into the queue.
+    const staffStand = item.kind === 'customer' && behindCounter
+      ? nav.nearestWalkable(item.x, 226)
+      : null;
+    const stand = staffStand
+      || item.stand
+      || nav.nearestWalkable(item.x, item.y + 52)
+      || { x: item.x, y: item.y + 60 };
     this.app.ui.toast('Walking over…', 'info', 900);
     this.scene.playerController.walkTo(stand.x, stand.y, () => {
       const close = this.nearest(this.scene.player.sprite.x, this.scene.player.sprite.y);

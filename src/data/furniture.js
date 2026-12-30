@@ -126,15 +126,20 @@ export function furnitureById(id) {
 export const FIXED_OBSTACLES = [
   // counter
   { x: 96, y: 224, w: 576, h: 56, label: 'counter' },
-  // prep station / espresso machine / grinder / syrup rack / register / pastry case
-  { x: 100, y: 196, w: 74, h: 48, label: 'prep station' },
-  { x: 184, y: 196, w: 88, h: 48, label: 'espresso machine' },
-  { x: 288, y: 196, w: 36, h: 48, label: 'grinder' },
-  { x: 376, y: 194, w: 76, h: 50, label: 'syrup rack' },
-  { x: 504, y: 196, w: 50, h: 48, label: 'register' },
-  { x: 556, y: 182, w: 128, h: 62, label: 'pastry case' },
-  { x: 728, y: 112, w: 64, h: 96, label: 'fridge' },
-  { x: 816, y: 104, w: 112, h: 64, label: 'pantry' },
+  // Counter-top equipment and wall units. These footprints follow the painted
+  // solid body of each texture (measured from the alpha bounds at 0.5 scale),
+  // not the padded sprite canvas. Counter-top units are clipped at the counter
+  // top y=224 so they do not overlap the counter solid below it.
+  { x: 102, y: 202, w: 68, h: 22, label: 'prep station' },
+  { x: 191, y: 196, w: 74, h: 28, label: 'espresso machine' },
+  { x: 292, y: 197, w: 28, h: 27, label: 'grinder' },
+  { x: 380, y: 203, w: 69, h: 21, label: 'syrup rack' },
+  { x: 508, y: 202, w: 42, h: 22, label: 'register' },
+  // The pastry case sticks out past the counter's right end, so it keeps its
+  // full visible height (its lower sliver past x=672 is not covered by the counter).
+  { x: 560, y: 183, w: 120, h: 60, label: 'pastry case' },
+  { x: 736, y: 112, w: 48, h: 91, label: 'fridge' },
+  { x: 819, y: 104, w: 106, h: 61, label: 'pantry' },
   // right-wall bakery sideboard / cake display. It is painted directly into the
   // room background (drawSideboard in roomArt.js: art x=350..470, y≈120..150),
   // so it has no furniture sprite of its own. Without this footprint the player
@@ -142,9 +147,11 @@ export const FIXED_OBSTACLES = [
   // Bounds match the visible top slab/body/legs in screen space: x 694..946,
   // y 241..301.
   { x: 694, y: 241, w: 252, h: 60, label: 'bakery display' },
-  // fixed architectural plants and reading nook
-  { x: 24, y: 108, w: 44, h: 44, label: 'bar plant' },
-  { x: 892, y: 108, w: 36, h: 56, label: 'bar shelf plant' },
+  // Wall-hung trailing plants are background decor, not floor furniture. Keep
+  // only their visible leaf-canopy footprint (top corners) so they never
+  // squeeze the walkway around the counter ends.
+  { x: 8, y: 96, w: 34, h: 40, label: 'bar plant' },
+  { x: 914, y: 96, w: 34, h: 42, label: 'bar shelf plant' },
 ];
 
 export const PLACEMENT_ZONE = { x: 24, y: 300, w: 912, h: 206 };
