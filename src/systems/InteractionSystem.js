@@ -5,7 +5,10 @@ export class InteractionSystem {
     this.statics = [];
     this.current = null;
     this.lastCurrentId = null;
+    this.pendingTap = null;
     this.scene.input.on('pointerdown', (pointer) => this.onPointerDown(pointer));
+    this.scene.input.on('pointerup', (pointer) => this.onPointerUp(pointer));
+    this.scene.input.on('pointerupoutside', (pointer) => this.onPointerUp(pointer, true));
   }
 
   add(entry) {
@@ -137,27 +140,65 @@ export class InteractionSystem {
     });
   }
 
+  pointerIsTouch(pointer) {
+    return !!(pointer?.wasTouch || pointer?.pointerType === 'touch');
+  }
+
   onPointerDown(pointer) {
     if (pointer.rightButtonDown && pointer.rightButtonDown()) return;
     if (this.scene.isUiOpen || this.scene.worldPaused) return;
     if (this.scene.furnitureManager?.placement) return;
 
-    const wx = pointer.worldX;
-    const wy = pointer.worldY;
+    // Touch taps are resolved on release so a sliding finger or a drag never
+    // triggers an accidental walk or interaction. Mouse clicks stay immediate.
+    if (this.pointerIsTouch(pointer)) {
+      this.pendingTap = {
+        id: pointer.id,
+        x: pointer.x,
+        y: pointer.y,
+        worldX: pointer.worldX,
+        worldY: pointer.worldY,
+        time: performance.now(),
+      };
+      return;
+    }
+    this.handleTap(pointer.worldX, pointer.worldY, false);
+  }
+
+  onPointerUp(pointer, outside = false) {
+    const tap = this.pendingTap;
+    if (!tap || pointer.id !== tap.id) return;
+    this.pendingTap = null;
+    if (outside) return;
+    if (this.scene.isUiOpen || this.scene.worldPaused) return;
+    if (this.scene.furnitureManager?.placement) return;
+    const moved = Math.hypot(pointer.x - tap.x, pointer.y - tap.y);
+    const held = performance.now() - tap.time;
+    // A short, stationary tap is a tap; a long press or drag is ignored.
+    if (moved > 18 || held > 900) return;
+    this.handleTap(tap.worldX, tap.worldY, true);
+  }
+
+  handleTap(wx, wy, touch = false) {
+    const scale = this.scene.app?.layout?.scale || 1;
+    // On small/far-away screens a finger needs a physically comfortable
+    // target. Expand the hit radius in world units just for touch input.
+    const touchMin = touch ? Math.min(64, 24 / Math.max(0.25, scale)) : 26;
     let target = null;
     let best = Infinity;
     for (const item of this.all()) {
-      const r = item.clickRadius || 34;
+      const baseR = item.clickRadius || 34;
+      const r = touch ? Math.max(baseR * 1.2, touchMin) : baseR;
       const dx = item.x - wx;
       const dy = item.y - wy;
       const d = Math.hypot(dx, dy);
-      if (d < Math.max(r, 26) && d < best) { best = d; target = item; }
+      if (d < Math.max(r, touch ? 34 : 26) && d < best) { best = d; target = item; }
     }
     if (target) {
       this.requestInteract(target.id);
       return;
     }
-    // Click the floor to walk there (only inside the café floor).
+    // Click/tap the floor to walk there (only inside the café floor).
     if (wy > 120 && wy < 516 && wx > 20 && wx < 940) {
       this.scene.playerController.walkTo(wx, wy);
     }

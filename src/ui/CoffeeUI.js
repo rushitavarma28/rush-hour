@@ -160,7 +160,7 @@ export class CoffeeUI {
           ? `<div class="coffee-order-tag ${reqAddons.length ? 'special' : ''}">${icon(this.app, 'drinks', matching.drinkId)}<span><span class="tag-label">${reqAddons.length ? 'special request' : 'waiting'}</span><br><b>${esc(matching.customerName.split(' ')[0])}</b>${reqAddons.length ? ` <i>＋ ${esc(reqLabels.join(' + '))}</i>` : ''}</span></div>`
           : '<div class="coffee-order-tag"><span class="tag-label">free pour</span> <b>no order selected</b></div>'}
         ${matching?.dessertId ? `<div class="coffee-order-tag side">${icon(this.app, 'desserts', matching.dessertId)}<span><span class="tag-label">also waiting</span><br><b>${esc(DESSERTS[matching.dessertId]?.name || matching.dessertId)}</b></span></div>` : ''}
-        <span class="coffee-head-hint">Tray ${(s.tray || []).length} / ${this.app.coffee.trayLimit()}${this.app.coffee.trayCount() >= this.app.coffee.trayLimit() ? ' · FULL' : ''} · Esc to step away</span>
+        <span class="coffee-head-hint">Tray ${(s.tray || []).length} / ${this.app.coffee.trayLimit()}${this.app.coffee.trayCount() >= this.app.coffee.trayLimit() ? ' · FULL' : ''} · ${this.app.layout?.isTouchLike ? 'tap × to step away' : 'Esc to step away'}</span>
       </div>
     `;
     const rail = `
@@ -333,7 +333,7 @@ export class CoffeeUI {
               <div class="timing-labels"><span>slow</span><span>just right</span><span>too fast</span></div>
               <div class="timing-hint">${this.feedback ? `<b>${esc(this.feedback)}</b>` : 'Click, tap, or press <b>SPACE</b> in the green band.'}</div>
             ` : `
-              <div class="timing-hint" style="margin:12px 0"><b>${esc(step?.action || 'READY')}</b> — click when you\'re ready.</div>
+              <div class="timing-hint" style="margin:12px 0"><b>${esc(step?.action || 'READY')}</b> — ${this.app.layout?.isTouchLike ? 'tap' : 'click'} when you\'re ready.</div>
             `}
           </div>
           <div class="station-actions">

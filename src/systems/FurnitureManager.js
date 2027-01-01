@@ -166,8 +166,14 @@ export class FurnitureManager {
       const y = pointer.worldY;
       this._updateGhost(x, y);
     };
-    this._pointerDown = () => {
+    this._pointerDown = (pointer) => {
       if (!this.placement) return;
+      // On touch screens a tap positions the ghost; dragging moves it and the
+      // explicit Place button commits, so a misplaced finger never drops furniture.
+      if (pointer?.wasTouch || pointer?.pointerType === 'touch') {
+        this._updateGhost(pointer.worldX, pointer.worldY);
+        return;
+      }
       if (this.placement.valid) this.commitPlacement();
       else this.app.audio.play('error', 0.4);
     };
@@ -208,7 +214,10 @@ export class FurnitureManager {
     this.ghost.setAlpha(check.ok ? 0.72 : 0.5);
     this.placement.x = x;
     this.placement.y = y;
-    this.app.ui.updatePlacementNote(check.ok ? 'Click to place it here.' : check.reason, !check.ok);
+    const touch = !!this.app.layout?.isTouchLike;
+    this.app.ui.updatePlacementNote(check.ok
+      ? (touch ? 'Tap Place to set it here.' : 'Click to place it here.')
+      : check.reason, !check.ok);
   }
 
   canPlaceAt(itemId, x, y, ignoreUid = null) {

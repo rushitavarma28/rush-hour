@@ -118,7 +118,7 @@ export class CustomerManager {
     const rushMul = rush ? rush.spawnMul : 1;
     let delay = base * repFactor * sign * dayFactor * rushMul;
     delay *= 0.86 + Math.random() * 0.3;
-    return Math.max(8000, delay);
+    return Math.max(plan.minSpawnDelay ?? 3000, delay);
   }
 
   eligibleRegulars() {
@@ -182,7 +182,8 @@ export class CustomerManager {
     if (Math.random() >= plan.addonChance) return [];
     const pool = [...plan.addonPool];
     const out = [];
-    const count = plan.maxAddons >= 2 && Math.random() < 0.26 ? 2 : 1;
+    const doubleChance = plan.doubleAddonChance ?? 0.26;
+    const count = plan.maxAddons >= 2 && Math.random() < doubleChance ? 2 : 1;
     while (out.length < count && pool.length) {
       const idx = Math.floor(Math.random() * pool.length);
       const [id] = pool.splice(idx, 1);
@@ -226,6 +227,7 @@ export class CustomerManager {
     const order = this.generateOrder(profile);
     customer.setOrder(order);
     this.customers.push(customer);
+    if (this.customerCountToday === 0) this.app.ui?.clearDayOneGuide?.(true);
     this.customerCountToday++;
     this.app.audio.play('bell', 0.7);
 

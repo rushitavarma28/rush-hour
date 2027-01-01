@@ -41,7 +41,7 @@ export class DialogueUI {
         <div class="dialogue-text"></div>
         <div class="dialogue-choices"></div>
         <button class="x-btn dialogue-close" aria-label="Close conversation">×</button>
-        <div class="dialogue-next">click or <b>Space</b> <span class="caret-down"></span></div>
+        <div class="dialogue-next">${this.app.layout?.isTouchLike ? 'tap to continue' : 'click or <b>Space</b>'} <span class="caret-down"></span></div>
       </div>
     `;
     this.ui.dialogueLayer.append(this.layer);

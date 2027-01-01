@@ -12,6 +12,10 @@ import { planForDay } from '../data/difficulty.js';
 
 const WORLD = { x: 16, y: 96, w: 928, h: 416 };
 const SPAWN = { x: 480, y: 384 };
+// Day 1 opens with a longer, quiet grace period so the controls card can be
+// read before the first guest walks in. Every later day starts normally.
+const DAY_ONE_GRACE_MS = 12000;
+const NORMAL_FIRST_SPAWN_MS = 3800;
 
 const EQUIPMENT = [
   // key, x, y  (coordinates are the top-left of the painted unit; the
@@ -94,7 +98,7 @@ export class CafeScene extends Phaser.Scene {
       economy: app.economy,
       story: app.story,
     });
-    this.customerManager.spawnTimer = state.day === 1 ? 2600 : 3800;
+    this.customerManager.spawnTimer = state.day === 1 ? DAY_ONE_GRACE_MS : NORMAL_FIRST_SPAWN_MS;
 
     this.dayCycle = new DayCycle(this);
     this.setupAmbience();
@@ -104,15 +108,17 @@ export class CafeScene extends Phaser.Scene {
     app.ui.setScene(this);
     this.refreshOrdersHud();
     app.ui.refreshHud();
+    // Phaser only marks the scene active after create() returns, so sync the
+    // touch overlay on the first frame when it can see the running scene.
+    this.time.delayedCall(0, () => this.app.touch?.refresh?.());
 
+    // Day 1 opens with a persistent controls card shown straight away; the
+    // longer first-spawn timer keeps it on screen before the first guest.
+    if (state.day === 1) this.tutorialStep('intro');
     // The first return to the café after a break should not feel empty.
     this.time.delayedCall(900, () => {
-      if (!this.sys.isActive()) return;
-      const hint = state.day === 1
-        ? 'Day 1. A fresh pot, an open door, and a whole day ahead.'
-        : `Day ${state.day}. The regulars kept your seat.`;
-      app.ui.toast(hint, 'info', 2800);
-      if (state.day === 1) this.tutorialStep('intro');
+      if (!this.sys.isActive() || state.day === 1) return;
+      app.ui.toast(`Day ${state.day}. The regulars kept your seat.`, 'info', 2800);
     });
     const plan = planForDay(state.day);
     this.time.delayedCall(4200, () => {
@@ -415,10 +421,20 @@ export class CafeScene extends Phaser.Scene {
   tutorialStep(step) {
     if (!step || this.shownTutorials.has(step)) return;
     this.shownTutorials.add(step);
+    if (step === 'intro') {
+      // Stays visible through the Day 1 arrival grace period; dismissed as
+      // the first guest arrives.
+      this.app.ui.showDayOneGuide();
+      return;
+    }
+    const touch = !!this.app.layout?.isTouchLike;
     const copy = {
-      intro: 'Walk with WASD or click the floor. Stand near the counter and press E to use the espresso machine.',
-      stepped: 'Nice. The espresso machine is at the counter — press E when you are close.',
-      madeCoffee: 'One cup on the tray. Carry it to the guest who ordered it and press E to serve.',
+      stepped: touch
+        ? 'Nice. The espresso machine is at the counter — tap Interact (or the machine itself) when you are close.'
+        : 'Nice. The espresso machine is at the counter — press E when you are close.',
+      madeCoffee: touch
+        ? 'One cup on the tray. Carry it to the guest who ordered it and tap Interact (or the guest) to serve.'
+        : 'One cup on the tray. Carry it to the guest who ordered it and press E to serve.',
       servedOne: 'That is the whole rhythm of the place. Coffee, conversation, repeat.',
       openedShop: 'Restocking before the afternoon rush is a kindness to your future self.',
       caseHint: 'The pastry case! Pick up the pastry a guest asked for and carry it on your tray to serve. Use +1 to order more from the bakery when stock runs low.',
@@ -537,6 +553,7 @@ export class CafeScene extends Phaser.Scene {
       this.interactions?.update();
     }
     this.app.audio?.play(open ? 'page' : 'click', 0.25);
+    this.app.touch?.refresh?.();
   }
 
   // ------------------------------------------------------------------
@@ -545,6 +562,7 @@ export class CafeScene extends Phaser.Scene {
   endDay(early = false) {
     if (this.ending) return;
     this.ending = true;
+    this.app.touch?.refresh?.();
     this.dayCycle.finish();
     this.app.ui.clearPrompt();
     this.app.ui.closeModals();

@@ -20,6 +20,7 @@ export class PlayerController {
     this.autoPath = null;
     this.autoIndex = 0;
     this.autoCallback = null;
+    this.touchVector = { x: 0, y: 0 };
 
     // Listen for the keypress itself instead of polling JustDown, so a quick
     // tap still registers even when keydown and keyup land in one frame.
@@ -42,6 +43,15 @@ export class PlayerController {
     this.autoPath = null;
     this.autoCallback = null;
     this.autoIndex = 0;
+  }
+
+  // Called by the virtual joystick. Keyboard input still takes priority when
+  // both are in use, and the vector is zeroed whenever the joystick is released.
+  setTouchVector(x, y) {
+    const nx = Number(x) || 0;
+    const ny = Number(y) || 0;
+    this.touchVector.x = Math.max(-1, Math.min(1, nx));
+    this.touchVector.y = Math.max(-1, Math.min(1, ny));
   }
 
   walkTo(x, y, onArrive = null) {
@@ -114,13 +124,32 @@ export class PlayerController {
     if (c.up.isDown || k.up.isDown) dy -= 1;
     if (c.down.isDown || k.down.isDown) dy += 1;
 
+    // Analog joystick input: dead zone, then a gentle response curve so small
+    // nudges let the player line up at counters and around tables precisely.
+    let touchSpeed = 1;
+    let usingTouch = false;
+    if (dx === 0 && dy === 0) {
+      const tvx = this.touchVector.x;
+      const tvy = this.touchVector.y;
+      const mag = Math.hypot(tvx, tvy);
+      const dead = 0.16;
+      if (mag > dead) {
+        const amount = Math.min(1, (mag - dead) / (1 - dead));
+        const curve = 0.35 + 0.65 * Math.pow(amount, 0.85);
+        dx = (tvx / mag) * curve;
+        dy = (tvy / mag) * curve;
+        touchSpeed = 1;
+        usingTouch = true;
+      }
+    }
+
     if (dx !== 0 || dy !== 0) {
       this.cancelAuto();
-      if (dx !== 0 && dy !== 0) {
+      if (!usingTouch && dx !== 0 && dy !== 0) {
         dx *= Math.SQRT1_2;
         dy *= Math.SQRT1_2;
       }
-      p.sprite.body.setVelocity(dx * SPEED, dy * SPEED);
+      p.sprite.body.setVelocity(dx * SPEED * touchSpeed, dy * SPEED * touchSpeed);
       p.setMoving(true);
       let dir;
       if (Math.abs(dx) > Math.abs(dy) + 0.01) dir = dx > 0 ? 'right' : 'left';

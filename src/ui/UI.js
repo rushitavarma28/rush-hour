@@ -80,10 +80,12 @@ export class UI {
 
   clearScene() {
     this.scene = null;
+    this.clearDayOneGuide();
     this.hideHud();
     this.closeModals();
     this.dialogueUI.close(true);
     this.clearPrompt();
+    this.app.touch?.refresh?.();
   }
 
   showHud() { if (this.scene) this.hudLayer.style.display = 'block'; }
@@ -457,11 +459,50 @@ export class UI {
     const text = this.promptEl.querySelector('.prompt-text');
     if (text) text.textContent = label;
     this.promptEl.style.display = 'flex';
+    this.app.touch?.setPrompt?.(label);
   }
 
   clearPrompt() {
     this._promptLabel = '';
     if (this.promptEl) this.promptEl.style.display = 'none';
+    this.app.touch?.setPrompt?.('');
+  }
+
+  touchCopy() {
+    return !!this.app.layout?.isTouchLike;
+  }
+
+  // Day 1 only: a persistent controls card that stays up through the opening
+  // grace period so new players can read the basics before the first guest.
+  showDayOneGuide() {
+    if (!this.scene || this.day1Guide) return;
+    const touch = this.touchCopy();
+    const node = el(`<div class="toast info day1-guide">
+      <div class="guide-title">Day 1 · A fresh pot, an open door, and a whole day ahead.</div>
+      <div class="guide-controls">${touch
+        ? '<b>Joystick</b> to move · tap the floor to walk · <b>Interact</b> (or tap a station) to use it'
+        : '<b>WASD</b> or arrows to move · click the floor to walk · <b>E</b> to interact · <b>Esc</b> for the menu'}</div>
+      <div class="guide-steps">${touch
+        ? 'Use the joystick to walk to the counter, then tap the sparkling Interact button to use the espresso machine.'
+        : 'Walk with WASD or click the floor. Stand near the counter and press E to use the espresso machine.'}</div>
+    </div>`);
+    node.style.animation = 'toast-in 0.2s ease-out forwards';
+    this.toastLayer.append(node);
+    this.day1Guide = node;
+  }
+
+  clearDayOneGuide(fade = false) {
+    const node = this.day1Guide;
+    if (!node) return;
+    this.day1Guide = null;
+    if (!fade) {
+      node.remove();
+      return;
+    }
+    node.style.transition = 'opacity 0.4s, transform 0.4s';
+    node.style.opacity = '0';
+    node.style.transform = 'translateY(-6px)';
+    setTimeout(() => node.remove(), 450);
   }
 
   toast(text, kind = 'info', duration = 3200) {
@@ -645,7 +686,9 @@ export class UI {
         <div class="setting-label"><div class="setting-name">A note on saving</div><div class="setting-desc">The game autosaves when you serve a guest, buy something, or close up for the day.</div></div>
         <span class="owned-tag">AUTO</span>
       </div>
-      <p class="pause-note" style="margin-top:12px">Control the café with <b>WASD</b> or the arrow keys. <b>E</b> interacts, <b>Esc</b> opens this menu, and clicking the floor walks you there.</p>
+      <p class="pause-note" style="margin-top:12px">${this.touchCopy()
+        ? 'Move with the joystick, tap the floor to walk, and use the <b>Interact</b> button (or tap a station) to use it.'
+        : 'Control the café with <b>WASD</b> or the arrow keys. <b>E</b> interacts, <b>Esc</b> opens this menu, and clicking the floor walks you there.'}</p>
     `;
     const modal = this.openWindow({
       title: 'Settings', sub: 'make it yours', cls: 'pause-window', body,
@@ -722,11 +765,13 @@ export class UI {
 
   openHowTo() {
     const body = `
-      <div class="arrange-help"><b>WASD</b> move · <b>E</b> interact · <b>Esc</b> pause · click the floor to walk</div>
+      <div class="arrange-help">${this.touchCopy()
+        ? '<b>Joystick</b> move · <b>Interact</b> button to use stations · tap the floor to walk'
+        : '<b>WASD</b> move · <b>E</b> interact · <b>Esc</b> pause · click the floor to walk'}</div>
       <div class="inventory-grid" style="grid-template-columns:1fr 1fr">
-        <div class="inventory-item">${icon(this.app, 'ui', 'cup')}<div class="inv-copy"><div class="inv-name">1. Take an order</div><div class="inv-use">Walk up to a guest with a speech bubble and press E to hear their order. The bubble shows the drink, any pastry, and special requests.</div></div></div>
+        <div class="inventory-item">${icon(this.app, 'ui', 'cup')}<div class="inv-copy"><div class="inv-name">1. Take an order</div><div class="inv-use">Walk up to a guest with a speech bubble and ${this.touchCopy() ? 'tap Interact or the guest' : 'press E'} to hear their order. The bubble shows the drink, any pastry, and special requests.</div></div></div>
         <div class="inventory-item">${icon(this.app, 'ui', 'tray')}<div class="inv-copy"><div class="inv-name">2. Make the drink</div><div class="inv-use">Use the espresso machine or syrup rack. Pick the recipe, add the right ingredients — plus any requested extras — then stop each timing needle in the green.</div></div></div>
-        <div class="inventory-item">${icon(this.app, 'ui', 'dessert')}<div class="inv-copy"><div class="inv-name">3. Serve drink &amp; pastry</div><div class="inv-use">Carry the cup to the guest and press E. Open the pastry case to pick up the pastry they asked for — it rides on your tray until you hand it over. An extra shot travels in its own little cup beside the drink and takes its own tray slot; every other extra (syrups, cream, milks) goes into the main cup.</div></div></div>
+        <div class="inventory-item">${icon(this.app, 'ui', 'dessert')}<div class="inv-copy"><div class="inv-name">3. Serve drink &amp; pastry</div><div class="inv-use">Carry the cup to the guest and ${this.touchCopy() ? 'tap Interact or the guest' : 'press E'}. Open the pastry case to pick up the pastry they asked for — it rides on your tray until you hand it over. An extra shot travels in its own little cup beside the drink and takes its own tray slot; every other extra (syrups, cream, milks) goes into the main cup.</div></div></div>
         <div class="inventory-item">${icon(this.app, 'ui', 'trash')}<div class="inv-copy"><div class="inv-name">4. Mind your tray</div><div class="inv-use">Tray space grows with the days: 2 slots on Day 1, then 3, 4, and 5 (the dual boiler adds one more). A full tray stops new drinks and pickups. Take mistakes or unwanted pastries to the bin in the café corner to free their slots — discarded items never count as served.</div></div></div>
         <div class="inventory-item">${icon(this.app, 'ui', 'people')}<div class="inv-copy"><div class="inv-name">5. Keep the case stocked</div><div class="inv-use">Order more pastries from the case or top up low stock. Sold-out pastries leave guests waiting.</div></div></div>
         <div class="inventory-item">${icon(this.app, 'ui', 'star')}<div class="inv-copy"><div class="inv-name">6. Keep the room warm</div><div class="inv-use">Restock, upgrade, and rearrange between guests. Special requests and quick service earn extra tips and reputation.</div></div></div>
@@ -830,14 +875,14 @@ export class UI {
         </div>`).join('')
       : '<div class="storage-empty">Nothing in storage. New pieces you buy wait here.</div>';
     const body = `
-      <div class="arrange-help"><b>Tip</b> Move pieces with the mouse. Rugs can sit under tables; everything else needs a little breathing room.</div>
+      <div class="arrange-help"><b>Tip</b> ${this.touchCopy() ? 'Drag pieces (or tap to move them), then tap Place.' : 'Move pieces with the mouse.'} Rugs can sit under tables; everything else needs a little breathing room.</div>
       <div class="pause-heading">In the café</div>
       ${placed}
       <div class="pause-heading" style="margin-top:12px">Storage</div>
       <div class="storage-list">${storage}</div>
     `;
     const modal = this.openWindow({
-      title: 'Arrange the Room', sub: 'make it feel like yours', cls: 'shop-window', body,
+      title: 'Arrange the Room', sub: 'make it feel like yours', cls: 'shop-window arrange-window', body,
       footer: '<span class="spacer"></span><button class="btn primary" data-close>Done</button>',
       icon: icon(this.app, 'ui', 'arrange', 'header-icon'),
     });
@@ -858,6 +903,7 @@ export class UI {
   showPlacementBar(def, { onPlace, onCancel, onStore }) {
     this.hidePlacementBar();
     this.placement = true;
+    document.body.classList.add('placing');
     const bar = el(`
       <div class="place-bar">
         <div class="place-row">
@@ -868,7 +914,9 @@ export class UI {
             <button class="btn tiny primary" data-place>Place</button>
           </div>
         </div>
-        <div class="place-help"><span><b>Click</b> to place</span><span><b>Esc</b> to cancel</span><span>Mind the doorway</span></div>
+        <div class="place-help">${this.touchCopy()
+          ? '<span><b>Drag</b> to position</span><span><b>Place</b> when ready</span><span>Mind the doorway</span>'
+          : '<span><b>Click</b> to place</span><span><b>Esc</b> to cancel</span><span>Mind the doorway</span>'}</div>
         <div class="place-ghost-note" style="display:none"></div>
       </div>
     `);
@@ -894,6 +942,7 @@ export class UI {
     this.placeBar = null;
     this.placeNote = null;
     this.placement = false;
+    document.body.classList.remove('placing');
     this.syncPause();
   }
 
@@ -920,7 +969,8 @@ export class UI {
           <button class="menu-btn" data-credits><span class="num">4</span><span class="label">Credits</span><span class="arrow">→</span></button>
         </div>
         <div class="menu-footer">
-          <span>WASD to move</span><span class="dot"></span><span>E to interact</span><span class="dot"></span><span>Esc for the menu</span>
+          <span class="desktop-only">WASD to move</span><span class="dot desktop-only"></span><span class="desktop-only">E to interact</span><span class="dot desktop-only"></span><span class="desktop-only">Esc for the menu</span>
+          <span class="touch-only">Joystick to move</span><span class="dot touch-only"></span><span class="touch-only">Tap to interact</span>
         </div>
         <div class="menu-version">v1.0 · ${new Date().getFullYear()}</div>
       </div>
@@ -944,11 +994,13 @@ export class UI {
     q('[data-settings]').addEventListener('click', () => this.openSettings());
     q('[data-credits]').addEventListener('click', () => this.openCredits());
     this.menuLayer.style.display = 'block';
+    this.app.touch?.refresh?.();
   }
 
   hideMenu() {
     this.menuLayer.innerHTML = '';
     this.menuLayer.style.display = 'none';
+    this.app.touch?.refresh?.();
   }
 
   onMenuKey(event) {
